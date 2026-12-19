@@ -1,0 +1,710 @@
+"""THE phase gate (spec Section G.2). Run after every phase.
+
+Usage::
+
+    python scripts/phase_gate.py --phase N [--repeat-e2e K] [--offline] [--keep-going] [--soak]
+
+Steps, in order: environment, compile, format, lint, types, SAST, forbidden
+patterns, worker isolation, lab-requirements check, dependency audit,
+unit/property/integration/compliance/ui tests with coverage, the security
+suite, e2e tests (phase >= 4, three times at milestones), perf smoke
+(phase >= 9) and soak (phase 14), per-module coverage of security-critical
+modules, the skip/regression guard (with the per-phase minimum number of new
+test functions) and the phase-specific checks of every phase <= N. It stops at
+the first failure unless ``--keep-going`` is given, always prints a summary
+table, writes ``runs/gates/phase-N.json``, records the run in ``PROGRESS.md``
+and finally prints ``PHASE N GATE: PASS`` or ``PHASE N GATE: FAIL (step X)``.
+
+Every external tool is invoked as ``sys.executable -m <tool>`` with an
+argument list (never a shell) and a timeout, so the gate uses exactly the
+tools installed in the current virtual environment.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+GATES_DIR = ROOT / "runs" / "gates"
+# Committed with every phase so the guard survives fresh clones and the
+# hand-over between developers (spec G.2 step 16). CI only reads it.
+BASELINE = ROOT / "tests" / "gate_baseline.json"
+
+# Per-module line coverage >= 95 % for these, from the phase each is introduced.
+SECURITY_CRITICAL_COVERAGE: dict[str, int] = {
+    "mdc/common/protocol.py": 1,
+    "mdc/common/auth.py": 1,
+    "mdc/common/tls.py": 1,
+    "mdc/common/validation.py": 1,
+    "mdc/common/credentials.py": 1,
+    "mdc/coordinator/enrollment.py": 1,
+    "mdc/common/ratelimit.py": 4,
+    "mdc/coordinator/verifier.py": 10,
+    "mdc/dashboard/auth.py": 11,
+    "mdc/dashboard/httpserver.py": 11,
+    "mdc/dashboard/websocket.py": 11,
+}
+CRITICAL_THRESHOLD = 95.0
+MILESTONE_PHASES = {5, 10, 14}
+TOOL_TIMEOUT_S = 1800
+# Coverage thresholds T(N) (spec G.2): (last phase of band, percent).
+COVERAGE_BANDS = ((3, 70), (7, 80), (14, 85))
+# Minimum number of test functions each phase adds (spec G.3; parametrized
+# cases count once). Floors, not targets.
+MIN_NEW_TESTS = {
+    0: 80,
+    1: 160,
+    2: 80,
+    3: 70,
+    4: 60,
+    5: 30,
+    6: 22,
+    7: 16,
+    8: 16,
+    9: 20,
+    10: 22,
+    11: 70,
+    12: 10,
+    13: 11,
+    14: 3,
+}
+E2E_FROM_PHASE = 4
+PERF_FROM_PHASE = 9
+SOAK_PHASE = 14
+LAST_PHASE = 14
+PYTEST_NO_TESTS = 5  # pytest exit code: no tests collected
+# Skip reasons that may appear without failing the guard, if DECISIONS.md
+# records them (spec G.2 step 16): optional dependency, no LAN interface.
+ALLOWED_SKIP_MARKERS = ("pulp", "no non-loopback ipv4")
+TEST_IMAGES = ("test_512.png", "test_1024.png", "test_2048.png", "test_1000x1300.png")
+# Built by concatenation so this file does not list itself as a suppression.
+NOSEC_MARKER = "# " + "nosec"
+NET_LINE_RE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}  NET  ")
+
+
+def coverage_threshold(phase: int) -> int:
+    """T(N): 70 % for phases 0-3, 80 % for 4-7, 85 % for 8-14."""
+    for last_phase, percent in COVERAGE_BANDS:
+        if phase <= last_phase:
+            return percent
+    return COVERAGE_BANDS[-1][1]
+
+
+@dataclass
+class StepResult:
+    """Outcome of one gate step."""
+
+    name: str
+    status: str  # PASS | FAIL | SKIP
+    duration_s: float
+    notes: str = ""
+
+
+@dataclass
+class Gate:
+    """Gate state shared by all steps."""
+
+    phase: int
+    repeat_e2e: int
+    offline: bool
+    keep_going: bool
+    soak: bool
+    results: list[StepResult] = field(default_factory=list)
+    exemptions: list[str] = field(default_factory=list)
+    result_files: list[Path] = field(default_factory=list)
+    coverage_json: Path = GATES_DIR / "coverage.json"
+    coverage_total: float | None = None
+    test_ids: set[str] = field(default_factory=set)
+    skipped: dict[str, str] = field(default_factory=dict)
+    test_functions: int = 0
+    new_test_functions: int = 0
+    branch: str = "unknown"
+
+
+class StepFailed(Exception):
+    """Raised inside a step to mark it FAIL with a note."""
+
+
+class StepSkipped(Exception):
+    """Raised inside a step to mark it SKIP with a note."""
+
+
+def run(
+    cmd: list[str],
+    timeout: float = TOOL_TIMEOUT_S,
+    env: dict[str, str] | None = None,
+    cwd: Path = ROOT,
+) -> subprocess.CompletedProcess[str]:
+    """Run a command (argument list, no shell), echoing the tail of its output."""
+    print(f"  $ {' '.join(cmd)}", flush=True)
+    proc = subprocess.run(  # fixed argv of our own tools, no shell
+        cmd,
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        env=env,
+        check=False,
+    )
+    output = (proc.stdout or "") + (proc.stderr or "")
+    if output.strip():
+        print("    " + "\n    ".join(output.rstrip().splitlines()[-60:]), flush=True)
+    return proc
+
+
+def py(*args: str) -> list[str]:
+    """``[sys.executable, *args]``."""
+    return [sys.executable, *args]
+
+
+def expect_ok(proc: subprocess.CompletedProcess[str], what: str) -> None:
+    """Fail the step if the process exited non-zero."""
+    if proc.returncode != 0:
+        raise StepFailed(f"{what} exited with {proc.returncode}")
+
+
+def in_ci() -> bool:
+    """True inside GitHub Actions (or any CI that sets ``CI=true``)."""
+    return os.environ.get("CI", "").lower() == "true"
+
+
+# ----------------------------------------------------------------------- steps
+
+
+def step_environment(gate: Gate) -> str:
+    """Python version, tools present, no stray secret files, git branch."""
+    missing = []
+    for module in ("ruff", "mypy", "bandit", "pytest"):
+        proc = run(py("-m", module, "--version"), timeout=120)
+        if proc.returncode != 0:
+            missing.append(module)
+    if missing:
+        raise StepFailed(f"missing tools: {missing} (pip install -r requirements-dev.txt)")
+    stray: list[str] = []
+    skip = {".git", ".venv", "venv", "runs", "dist", "__pycache__", "node_modules"}
+    for path in ROOT.rglob("*"):
+        if any(part in skip for part in path.relative_to(ROOT).parts):
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        secret_like = path.suffix in {".join", ".pem", ".key"}
+        if path.is_file() and secret_like and not rel.startswith("tests/fixtures/"):
+            stray.append(rel)
+    if stray:
+        raise StepFailed(f"secret-like files in the working tree: {stray}")
+    git = shutil.which("git")
+    if git and (ROOT / ".git").exists():
+        proc = run([git, "rev-parse", "--abbrev-ref", "HEAD"], timeout=60)
+        gate.branch = proc.stdout.strip() or "unknown"
+    return f"Python {sys.version.split()[0]}; tools ok; branch {gate.branch}"
+
+
+def step_compile(gate: Gate) -> str:
+    """Byte-compile every Python file (catches syntax errors everywhere)."""
+    targets = [d for d in ("mdc", "scripts", "experiments", "tests") if (ROOT / d).exists()]
+    expect_ok(run(py("-m", "compileall", "-q", *targets)), "compileall")
+    return ", ".join(targets)
+
+
+def step_format(gate: Gate) -> str:
+    """``ruff format --check .``"""
+    expect_ok(run(py("-m", "ruff", "format", "--check", ".")), "ruff format")
+    return "formatted"
+
+
+def step_lint(gate: Gate) -> str:
+    """``ruff check .`` with the rule sets configured in pyproject.toml."""
+    expect_ok(run(py("-m", "ruff", "check", ".")), "ruff check")
+    return "E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean"
+
+
+def step_types(gate: Gate) -> str:
+    """``mypy mdc`` (strict for security-critical packages)."""
+    expect_ok(run(py("-m", "mypy", "mdc")), "mypy")
+    return "mypy clean"
+
+
+def step_sast(gate: Gate) -> str:
+    """``bandit -r mdc scripts -c pyproject.toml -ll`` (medium/high fail)."""
+    expect_ok(
+        run(py("-m", "bandit", "-q", "-r", "mdc", "scripts", "-c", "pyproject.toml", "-ll")),
+        "bandit",
+    )
+    return "no medium/high findings"
+
+
+def step_forbidden(gate: Gate) -> str:
+    """Forbidden-pattern scanner (G.4); exemptions are listed for review."""
+    proc = run(py("scripts/check_forbidden.py", "--json"))
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise StepFailed("check_forbidden produced no JSON") from exc
+    gate.exemptions = [
+        f"forbidden-ok {e['path']}:{e['line']} {e['rule']}" for e in data.get("exemptions", [])
+    ]
+    gate.exemptions += _nosec_lines()
+    if data.get("violations"):
+        raise StepFailed(f"{len(data['violations'])} violation(s)")
+    return f"clean; {len(gate.exemptions)} reviewed exemption(s)"
+
+
+def _nosec_lines() -> list[str]:
+    """Every bandit "nosec" suppression, so reviewers see them in the report."""
+    found = []
+    for top in ("mdc", "scripts", "experiments"):
+        for path in sorted((ROOT / top).rglob("*.py")) if (ROOT / top).exists() else []:
+            for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+                if NOSEC_MARKER in line:
+                    found.append(f"nosec {path.relative_to(ROOT).as_posix()}:{i}")
+    return found
+
+
+def step_isolation(gate: Gate) -> str:
+    """Worker-side code imports nothing from coordinator/dashboard/third party."""
+    expect_ok(run(py("scripts/check_worker_isolation.py")), "check_worker_isolation")
+    return "worker side = stdlib + numpy"
+
+
+def step_requirements(gate: Gate) -> str:
+    """Lab requirements R1/R2/R6 static check (G.7)."""
+    proc = run(py("scripts/check_requirements.py", "--phase", str(gate.phase)))
+    expect_ok(proc, "check_requirements")
+    return "R1 R2 R6 PASS (R3-R5 by tests)"
+
+
+def step_audit(gate: Gate) -> str:
+    """``pip-audit`` against the lock files (needs network)."""
+    if gate.offline:
+        raise StepSkipped("offline: dependency audit skipped — run later without --offline")
+    lock_files = ("requirements.lock", "requirements-worker.lock")
+    locks = [p for p in lock_files if (ROOT / p).exists()]
+    if len(locks) < len(lock_files):
+        raise StepFailed("requirements.lock and requirements-worker.lock must both exist")
+    args = ["-m", "pip_audit", "--progress-spinner", "off", "--disable-pip", "--require-hashes"]
+    for lock in locks:
+        args += ["-r", lock]
+    expect_ok(run(py(*args), timeout=900), "pip-audit")
+    return "no known vulnerabilities"
+
+
+def _pytest(
+    gate: Gate, label: str, marker: str, extra: list[str]
+) -> subprocess.CompletedProcess[str]:
+    """Run pytest for one marker expression, recording outcomes as JSON.
+
+    ``tests/conftest.py`` writes every test id and skip reason to the file named
+    by ``MDC_GATE_RESULTS``; the skip guard reads those files.
+    """
+    GATES_DIR.mkdir(parents=True, exist_ok=True)
+    results = GATES_DIR / f"results-{label}.json"
+    results.unlink(missing_ok=True)
+    gate.result_files.append(results)
+    env = dict(os.environ, MDC_GATE_RESULTS=str(results))
+    cmd = py("-m", "pytest", "-q", "-m", marker, *extra)
+    return run(cmd, timeout=7200, env=env)
+
+
+def step_unit(gate: Gate) -> str:
+    """Unit + property + integration + compliance + ui tests, coverage >= T(N)."""
+    threshold = coverage_threshold(gate.phase)
+    proc = _pytest(
+        gate,
+        "unit",
+        "not e2e and not soak and not perf",
+        [
+            "--cov=mdc",
+            "--cov-branch",
+            "--cov-report=term-missing:skip-covered",
+            f"--cov-report=json:{gate.coverage_json}",
+            f"--cov-fail-under={threshold}",
+        ],
+    )
+    expect_ok(proc, "pytest (unit/property/integration/compliance/ui)")
+    total = float(json.loads(gate.coverage_json.read_text())["totals"]["percent_covered"])
+    gate.coverage_total = total
+    return f"coverage {total:.1f}% (threshold {threshold}%)"
+
+
+def step_security(gate: Gate) -> str:
+    """The security suite (``pytest -m security``)."""
+    proc = _pytest(gate, "security", "security", [])
+    if proc.returncode == PYTEST_NO_TESTS:
+        raise StepFailed("no security tests collected")
+    expect_ok(proc, "pytest -m security")
+    return "security suite green"
+
+
+def step_e2e(gate: Gate) -> str:
+    """End-to-end tests, repeated K times (K forced to 3 at milestones)."""
+    if gate.phase < E2E_FROM_PHASE:
+        raise StepSkipped("e2e tests start at Phase 4")
+    repeat = max(gate.repeat_e2e, 3 if gate.phase in MILESTONE_PHASES else 1)
+    for i in range(repeat):
+        proc = _pytest(gate, f"e2e-{i + 1}", "e2e", [])
+        if proc.returncode == PYTEST_NO_TESTS:
+            raise StepFailed("no e2e tests collected")
+        expect_ok(proc, f"pytest -m e2e (run {i + 1}/{repeat})")
+    return f"e2e green x{repeat}"
+
+
+def step_perf_soak(gate: Gate) -> str:
+    """Perf smoke (phase >= 9) and soak (phase 14 or --soak)."""
+    notes = []
+    if gate.phase >= PERF_FROM_PHASE:
+        expect_ok(_pytest(gate, "perf", "perf", []), "pytest -m perf")
+        notes.append("perf ok")
+    if gate.phase >= SOAK_PHASE or gate.soak:
+        # The soak test sets @pytest.mark.timeout(0) itself; -p no:timeout would
+        # unregister that marker and break --strict-markers collection.
+        expect_ok(_pytest(gate, "soak", "soak", []), "pytest -m soak")
+        notes.append("soak ok")
+    if not notes:
+        raise StepSkipped("perf from Phase 9, soak at Phase 14")
+    return ", ".join(notes)
+
+
+def step_critical_coverage(gate: Gate) -> str:
+    """Per-module line coverage >= 95 % for security-critical modules."""
+    due = {m: p for m, p in SECURITY_CRITICAL_COVERAGE.items() if p <= gate.phase}
+    if not due:
+        raise StepSkipped("no security-critical module due yet (first ones in Phase 1)")
+    if not gate.coverage_json.exists():
+        raise StepFailed("coverage.json missing (unit step did not run)")
+    files = json.loads(gate.coverage_json.read_text())["files"]
+    low = []
+    notes = []
+    for module in sorted(due):
+        summary = files.get(module, {}).get("summary")
+        if summary is None:
+            low.append(f"{module}: not measured")
+            continue
+        statements = summary["num_statements"]
+        covered = summary["covered_lines"]
+        pct = 100.0 if statements == 0 else 100.0 * covered / statements
+        notes.append(f"{Path(module).name} {pct:.0f}%")
+        if pct < CRITICAL_THRESHOLD:
+            low.append(f"{module}: {pct:.1f}%")
+    if low:
+        raise StepFailed("below 95%: " + "; ".join(low))
+    return ", ".join(notes)
+
+
+def _collect_results(files: list[Path]) -> tuple[set[str], dict[str, str]]:
+    """Return (all test ids, skipped test id -> reason) from the gate's result files."""
+    tests: set[str] = set()
+    skipped: dict[str, str] = {}
+    for path in files:
+        if not path.exists():
+            continue
+        data = json.loads(path.read_text())
+        for test_id, entry in data.items():
+            tests.add(test_id)
+            if entry.get("outcome") == "skipped":
+                skipped[test_id] = entry.get("reason", "")
+    return tests, skipped
+
+
+def count_test_functions(tests_dir: Path) -> int:
+    """Number of ``test_*`` functions under ``tests/`` (parametrized = once)."""
+    total = 0
+    for path in sorted(tests_dir.rglob("test_*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        total += sum(
+            1
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name.startswith("test_")
+        )
+    return total
+
+
+def load_baseline() -> dict[str, Any]:
+    """The committed baseline (empty before the first PASS)."""
+    if BASELINE.exists():
+        data = json.loads(BASELINE.read_text())
+        if isinstance(data, dict):
+            return data
+    return {}
+
+
+def step_skip_guard(gate: Gate) -> str:
+    """Vanished tests, new skips or too few new tests fail the gate."""
+    tests, skipped = _collect_results(gate.result_files)
+    gate.test_ids, gate.skipped = tests, skipped
+    baseline = load_baseline()
+    base_tests = set(baseline.get("tests", []))
+    base_skips = set(baseline.get("skipped", []))
+    decisions_path = ROOT / "DECISIONS.md"
+    decisions = (
+        decisions_path.read_text(encoding="utf-8").lower() if decisions_path.exists() else ""
+    )
+    problems = []
+    vanished = sorted(base_tests - tests)
+    if vanished:
+        problems.append(f"{len(vanished)} test(s) from earlier gates are missing: {vanished[:5]}")
+    for test_id, reason in sorted(skipped.items()):
+        if test_id in base_skips:
+            continue
+        allowed = any(m in reason.lower() and m in decisions for m in ALLOWED_SKIP_MARKERS)
+        if not allowed:
+            problems.append(f"new skip {test_id}: {reason}")
+    gate.test_functions = count_test_functions(ROOT / "tests")
+    per_phase: dict[str, int] = baseline.get("test_functions", {})
+    previous = per_phase.get(str(gate.phase - 1), 0) if gate.phase > 0 else 0
+    gate.new_test_functions = gate.test_functions - previous
+    floor = MIN_NEW_TESTS[gate.phase]
+    if gate.new_test_functions < floor:
+        problems.append(
+            f"phase {gate.phase} added {gate.new_test_functions} test functions; "
+            f"the minimum is {floor} (spec G.3)"
+        )
+    if problems:
+        raise StepFailed("; ".join(problems))
+    return (
+        f"{len(tests)} test cases, {len(skipped)} skipped (all known); "
+        f"{gate.test_functions} test functions, +{gate.new_test_functions} this phase "
+        f"(min {floor})"
+    )
+
+
+def write_baseline(gate: Gate) -> None:
+    """Record the passing state (only after a full PASS, never in CI)."""
+    baseline = load_baseline()
+    per_phase = dict(baseline.get("test_functions", {}))
+    per_phase[str(gate.phase)] = gate.test_functions
+    data = {
+        "phase": gate.phase,
+        "tests": sorted(gate.test_ids | set(baseline.get("tests", []))),
+        "skipped": sorted(gate.skipped),
+        "test_functions": per_phase,
+    }
+    BASELINE.write_text(json.dumps(data, indent=1) + "\n")
+
+
+# ------------------------------------------------------- phase-specific checks
+
+
+def _import_repo() -> None:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+
+
+def check_p0(gate: Gate) -> str:
+    """P0: config validates; test images exist; private state dir; NetLog line format."""
+    _import_repo()
+    from mdc.common.config import load_config  # noqa: PLC0415 - imported after sys.path fix
+    from mdc.common.netlog import NetLog  # noqa: PLC0415
+    from mdc.common.statedir import (  # noqa: PLC0415
+        ensure_private_dir,
+        posix_permissions_supported,
+        write_private_file,
+    )
+
+    load_config(ROOT / "configs" / "default.yaml")
+    missing = [i for i in TEST_IMAGES if not (ROOT / "data" / "images" / i).exists()]
+    if missing:
+        expect_ok(run(py("scripts/make_test_images.py")), "make_test_images")
+        missing = [i for i in TEST_IMAGES if not (ROOT / "data" / "images" / i).exists()]
+        if missing:
+            raise StepFailed(f"test images still missing: {missing}")
+    with tempfile.TemporaryDirectory() as tmp:
+        state = ensure_private_dir(Path(tmp) / "state")
+        secret = write_private_file(state / "probe", b"x")
+        if posix_permissions_supported():
+            dmode = state.stat().st_mode & 0o777
+            fmode = secret.stat().st_mode & 0o777
+            if dmode != 0o700 or fmode != 0o600:  # noqa: PLR2004
+                raise StepFailed(f"state dir mode {dmode:o} / file mode {fmode:o}")
+    stream = io.StringIO()
+    with NetLog("coord", "normal", "never", stream=stream) as netlog:
+        netlog.local("0.0.0.0:50010", "LISTEN", tls="on")
+    line = stream.getvalue().strip()
+    if not NET_LINE_RE.match(line) or "LISTEN" not in line:
+        raise StepFailed(f"NetLog line has the wrong format: {line!r}")
+    return "config ok; 4 images; state dir 0700 / files 0600; NetLog format ok"
+
+
+PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
+    0: check_p0,
+}
+
+
+def step_phase_checks(gate: Gate) -> str:
+    """Run PHASE_CHECKS for every phase <= N (earlier ones as regression)."""
+    missing = [p for p in range(gate.phase + 1) if p not in PHASE_CHECKS]
+    if missing:
+        raise StepFailed(f"PHASE_CHECKS missing for phase(s) {missing}")
+    notes = [f"P{p}: {PHASE_CHECKS[p](gate)}" for p in range(gate.phase + 1)]
+    return " | ".join(notes)
+
+
+STEPS: list[tuple[str, Callable[[Gate], str]]] = [
+    ("1 environment", step_environment),
+    ("2 compile", step_compile),
+    ("3 format", step_format),
+    ("4 lint", step_lint),
+    ("5 types", step_types),
+    ("6 sast", step_sast),
+    ("7 forbidden", step_forbidden),
+    ("8 isolation", step_isolation),
+    ("9 requirements", step_requirements),
+    ("10 dep-audit", step_audit),
+    ("11 unit+prop+integ", step_unit),
+    ("12 security", step_security),
+    ("13 e2e", step_e2e),
+    ("14 perf/soak", step_perf_soak),
+    ("15 critical-cov", step_critical_coverage),
+    ("16 skip-guard", step_skip_guard),
+    ("17 phase-checks", step_phase_checks),
+]
+
+
+# ----------------------------------------------------------------------- report
+
+
+def _progress_block(gate: Gate, verdict: str, stamp: str) -> str:
+    """Markdown summary of this gate run for PROGRESS.md."""
+    lines = [
+        f"<!-- gate:phase-{gate.phase} -->",
+        f"#### Gate run — Phase {gate.phase}",
+        "",
+        f"**{verdict}** — {stamp} — branch `{gate.branch}` — Python {sys.version.split()[0]}",
+        "",
+        "| Step | Status | Time | Notes |",
+        "|---|---|---|---|",
+    ]
+    lines += [
+        f"| {r.name} | {r.status} | {r.duration_s:.1f}s | {r.notes.replace('|', '/')} |"
+        for r in gate.results
+    ]
+    lines.append("")
+    if gate.coverage_total is not None:
+        lines.append(f"- Coverage: {gate.coverage_total:.1f}%")
+    if gate.test_functions:
+        lines.append(
+            f"- Test functions: {gate.test_functions} (+{gate.new_test_functions} this phase); "
+            f"test cases run: {len(gate.test_ids)}"
+        )
+    if gate.offline:
+        lines.append("- NOTE: run with --offline; pip-audit must be run later.")
+    lines.append(f"<!-- /gate:phase-{gate.phase} -->")
+    return "\n".join(lines)
+
+
+def record_progress(gate: Gate, verdict: str, stamp: str) -> None:
+    """Insert or replace this phase's gate block in PROGRESS.md (no duplicates)."""
+    progress = ROOT / "PROGRESS.md"
+    if not progress.exists():
+        return
+    text = progress.read_text(encoding="utf-8")
+    block = _progress_block(gate, verdict, stamp)
+    pattern = re.compile(
+        rf"<!-- gate:phase-{gate.phase} -->.*?<!-- /gate:phase-{gate.phase} -->", re.DOTALL
+    )
+    if pattern.search(text):
+        text = pattern.sub(lambda _m: block, text)
+    else:
+        text = text.rstrip("\n") + "\n\n" + block + "\n"
+    progress.write_text(text, encoding="utf-8")
+
+
+def report(gate: Gate, failed_step: str | None) -> None:
+    """Print the summary table, write the JSON report, record PROGRESS.md."""
+    width = max(len(r.name) for r in gate.results) if gate.results else 10
+    print("\n" + "=" * 100)
+    print(f"{'step':<{width}}  {'status':<6}  {'time':>7}  notes")
+    print("-" * 100)
+    for r in gate.results:
+        print(f"{r.name:<{width}}  {r.status:<6}  {r.duration_s:6.1f}s  {r.notes}")
+    if gate.exemptions:
+        print("\nReviewed exemptions (forbidden-ok / nosec):")
+        for e in gate.exemptions:
+            print(f"  - {e}")
+    print("=" * 100)
+    verdict = (
+        f"PHASE {gate.phase} GATE: PASS"
+        if failed_step is None
+        else f"PHASE {gate.phase} GATE: FAIL (step {failed_step})"
+    )
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    GATES_DIR.mkdir(parents=True, exist_ok=True)
+    (GATES_DIR / f"phase-{gate.phase}.json").write_text(
+        json.dumps(
+            {
+                "phase": gate.phase,
+                "time": stamp,
+                "branch": gate.branch,
+                "python": sys.version.split()[0],
+                "verdict": verdict,
+                "offline": gate.offline,
+                "coverage": gate.coverage_total,
+                "test_functions": gate.test_functions,
+                "new_test_functions": gate.new_test_functions,
+                "steps": [r.__dict__ for r in gate.results],
+                "exemptions": gate.exemptions,
+            },
+            indent=2,
+        )
+    )
+    if failed_step is None and not in_ci():
+        write_baseline(gate)
+    if not in_ci():
+        record_progress(gate, verdict, stamp)
+    print(verdict)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Parse arguments and run the gate."""
+    parser = argparse.ArgumentParser(description="TESAR-Live phase gate (spec G.2)")
+    parser.add_argument("--phase", type=int, required=True)
+    parser.add_argument("--repeat-e2e", type=int, default=1)
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--keep-going", action="store_true")
+    parser.add_argument("--soak", action="store_true", help="also run the soak test")
+    args = parser.parse_args(argv)
+    if not 0 <= args.phase <= LAST_PHASE:
+        parser.error("--phase must be in 0..14")
+
+    os.chdir(ROOT)
+    gate = Gate(args.phase, max(1, args.repeat_e2e), args.offline, args.keep_going, args.soak)
+    failed: str | None = None
+    for name, func in STEPS:
+        print(f"\n--- step {name} ---", flush=True)
+        t0 = time.monotonic()
+        try:
+            notes = func(gate)
+            status = "PASS"
+        except StepSkipped as exc:
+            status, notes = "SKIP", str(exc)
+        except StepFailed as exc:
+            status, notes = "FAIL", str(exc)
+        except subprocess.TimeoutExpired as exc:
+            status, notes = "FAIL", f"timed out after {exc.timeout}s"
+        except Exception as exc:  # any crash = failed step
+            status, notes = "FAIL", f"{type(exc).__name__}: {exc}"
+        gate.results.append(StepResult(name, status, time.monotonic() - t0, notes))
+        if status == "FAIL":
+            failed = failed or name.split()[0]
+            if not gate.keep_going:
+                break
+    report(gate, failed)
+    return 0 if failed is None else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
