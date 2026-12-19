@@ -16,6 +16,9 @@ coordinator fixtures as their components appear):
   coordinator on an ephemeral loopback port sharing ``tmp_state_dir`` (so
   ``enrolled`` devices and ``tls_cert`` are its own), policy ``round_robin``,
   no beacons; always stopped at teardown.
+* ``cluster(profile, port)`` — run ``scripts/local_cluster.py`` with a profile
+  against ``127.0.0.1:port`` (state in ``tmp_state_dir``); the launcher and
+  all its workers are stopped at teardown.
 * ``free_port``      — a TCP port that was free a moment ago.
 * ``lan_ip``         — this machine's non-loopback IPv4 address, or ``None``.
 * an autouse guard that fails any test during which asyncio reported a
@@ -169,6 +172,46 @@ def worker_proc(tmp_path: Path) -> Iterator[Callable[..., WorkerProcess]]:
         yield start
     finally:
         for handle in started:
+            handle.kill()
+
+
+@pytest.fixture
+def cluster(tmp_path: Path, tmp_state_dir: Path) -> Iterator[Callable[..., WorkerProcess]]:
+    """Factory: ``cluster("configs/cluster_profiles/hetero5.yaml", port)``."""
+    started: list[WorkerProcess] = []
+
+    def start(profile: str | Path, port: int, seed: int = 1) -> WorkerProcess:
+        log_path = tmp_path / f"cluster-{len(started)}.log"
+        with log_path.open("wb") as log_file:
+            proc = subprocess.Popen(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "scripts" / "local_cluster.py"),
+                    str(REPO_ROOT / profile),
+                    "--coordinator",
+                    f"127.0.0.1:{port}",
+                    "--state-dir",
+                    str(tmp_state_dir),
+                    "--runs-dir",
+                    str(tmp_path / "runs"),
+                    "--seed",
+                    str(seed),
+                ],
+                cwd=tmp_path,
+                env=child_env(),
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,  # the launcher and all its workers in one group
+            )
+        handle = WorkerProcess(proc, log_path)
+        started.append(handle)
+        return handle
+
+    try:
+        yield start
+    finally:
+        for handle in started:
+            handle.stop()
             handle.kill()
 
 
