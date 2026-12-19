@@ -1,0 +1,3 @@
+# Worker-side runtime dependencies (phones via Termux and laptops).
+# Workers use only the Python standard library plus numpy (spec rule 0.1.5).
+numpy
