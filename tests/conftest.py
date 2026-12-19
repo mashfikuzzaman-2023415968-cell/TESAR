@@ -9,6 +9,9 @@ coordinator fixtures as their components appear):
 * ``security_log``   — the security audit log of ``tmp_state_dir``.
 * ``registry``       — an empty device registry in ``tmp_state_dir``.
 * ``enrolled(name)`` — enroll a device; returns the path of its 0600 join file.
+* ``worker_proc(join_file, *flags)`` — start ``python -m mdc.worker`` as a
+  subprocess (own process group, output captured to a log file); every
+  process is killed at teardown, even if the test failed.
 * ``free_port``      — a TCP port that was free a moment ago.
 * ``lan_ip``         — this machine's non-loopback IPv4 address, or ``None``.
 * an autouse guard that fails any test during which asyncio reported a
@@ -26,8 +29,12 @@ import gc
 import json
 import logging
 import os
+import signal
 import socket
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -37,6 +44,7 @@ from mdc.common.statedir import ensure_private_dir
 from mdc.coordinator.certs import CertInfo, generate_certificate
 from mdc.coordinator.enrollment import DeviceRegistry
 from mdc.coordinator.security_log import SecurityLog
+from tests.helpers.procs import child_env
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 # Documentation address (TEST-NET-2, RFC 5737): connecting a UDP socket to it
@@ -85,6 +93,76 @@ def enrolled(registry: DeviceRegistry, tls_cert: CertInfo, tmp_path: Path) -> Ca
         return write_join_file(tmp_path / "joins" / f"{name}.join", code)
 
     return make
+
+
+@dataclass
+class WorkerProcess:
+    """A worker subprocess started by the ``worker_proc`` fixture."""
+
+    proc: subprocess.Popen[bytes]
+    log_path: Path
+
+    @property
+    def pid(self) -> int:
+        """Process id."""
+        return self.proc.pid
+
+    def log_text(self) -> str:
+        """Everything the worker printed so far."""
+        return self.log_path.read_text(errors="replace") if self.log_path.exists() else ""
+
+    def stop(self, timeout: float = 15.0) -> int:
+        """SIGTERM (graceful), then SIGKILL of the whole group if it does not exit."""
+        if self.proc.poll() is None:
+            self.proc.send_signal(signal.SIGTERM)
+            try:
+                self.proc.wait(timeout)
+            except subprocess.TimeoutExpired:
+                self.kill()
+        return self.proc.wait()
+
+    def kill(self) -> None:
+        """Kill the worker and anything it started."""
+        if self.proc.poll() is None:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(self.proc.pid, signal.SIGKILL)
+            self.proc.wait(10)
+
+
+@pytest.fixture
+def worker_proc(tmp_path: Path) -> Iterator[Callable[..., WorkerProcess]]:
+    """Factory: ``worker_proc(join_file, "--coordinator", "127.0.0.1:1234", ...)``.
+
+    The worker runs with ``HOME`` set to a fresh directory and ``--battery mock``
+    unless overridden; output goes to ``<tmp>/worker-N.log``.
+    """
+    started: list[WorkerProcess] = []
+
+    def start(join_file: Path, *flags: str, home: Path | None = None) -> WorkerProcess:
+        home_dir = home or (tmp_path / f"home-{len(started)}")
+        home_dir.mkdir(parents=True, exist_ok=True)
+        log_path = tmp_path / f"worker-{len(started)}.log"
+        args = [sys.executable, "-m", "mdc.worker", "--join-file", str(join_file), *flags]
+        if "--battery" not in flags:
+            args += ["--battery", "mock"]
+        with log_path.open("wb") as log_file:
+            proc = subprocess.Popen(
+                args,
+                cwd=home_dir,
+                env=child_env(HOME=str(home_dir)),
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,  # own process group: killpg cleans up everything
+            )
+        handle = WorkerProcess(proc, log_path)
+        started.append(handle)
+        return handle
+
+    try:
+        yield start
+    finally:
+        for handle in started:
+            handle.kill()
 
 
 @pytest.fixture

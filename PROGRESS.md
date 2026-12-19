@@ -8,7 +8,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 0 | Taeen | `phase-00-skeleton` | done |
 | 1 | Taeen | `phase-01-protocol-auth` | done |
 | 2 | Taeen | `phase-02-tasks-dag` | done |
-| 3 | Taeen | `phase-03-worker` | — |
+| 3 | Taeen | `phase-03-worker` | done |
 | 4 | Taeen | `phase-04-coordinator-core` | — |
 | 5 | Taeen | `phase-05-failure-recovery` | — |
 | 6 | Taeen | `phase-06-netest-chunking` | — |
@@ -196,3 +196,60 @@ None.
 - Coverage: 99.2%
 - Test functions: 505 (+106 this phase); test cases run: 1210
 <!-- /gate:phase-2 -->
+
+## Phase 3 — Worker node and discovery
+
+**Owner:** Taeen · **Branch:** `phase-03-worker`
+
+### Built
+- `mdc/worker/worker.py`: connect → pinned TLS → CHALLENGE/HELLO/WELCOME (proof verified) → reader
+  loop that never computes (PINGs answered while every slot is busy), tasks in a thread pool,
+  PROBE_ACK, TASK_CANCEL, CONTROL gating, fault injection, target resolution (`--coordinator` →
+  last good address → beacon → join code), reconnect with 1, 2, 4, … 15 s backoff, ±20 % jitter
+  (seeded with `--seed`), reset after a session longer than 30 s; fixed error strings.
+- NET lines for every network step (R6): BEACON, CONNECT, TLS/PIN_FAIL, HELLO, WELCOME/REJECT,
+  AUTH_FAIL, PROBE/PROBE_ACK, TASK_ASSIGN, TASK_RESULT, TASK_CANCEL, CONTROL, BYE, DISCONNECT,
+  RECONNECT, INVALID, INTEGRITY_FAIL, TIMEOUT; PING/PONG and SEND/RECV at verbose.
+- `discovery_listener.py` (ignore reasons `fp_mismatch`, `oversize`, `bad_json`, `invalid`,
+  `rate`, each printed once per sender), `battery.py` (termux, sysfs, mock, auto), `faults.py`
+  (drop, crash, malicious with collusion key, slowdown, flaky, shaping), `shaper.py`,
+  `executor.py`.
+- `python -m mdc.worker`: credentials from file/stdin/env only, safety refusals (exit 2), startup
+  banner, `--net-log`/`--no-color`, `--diag`, `--local` (no battery floor). Phase check P3 in the
+  gate. Test helpers: stub coordinator, worker harness, raw worker, `worker_proc` fixture.
+
+### Tested
+See `docs/TESTING.md` (Phase 3). Manual check: start `tests/helpers/stub_coordinator.py`, connect a
+worker, confirm it answers PINGs during a long task and reconnects after the stub restarts.
+
+### Known issues
+None.
+
+<!-- gate:phase-3 -->
+#### Gate run — Phase 3
+
+**PHASE 3 GATE: PASS** — 2026-12-19T17:54:16+00:00 — branch `phase-03-worker` — Python 3.12.15
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 0.6s | Python 3.12.15; tools ok; branch phase-03-worker |
+| 2 compile | PASS | 0.1s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.0s | formatted |
+| 4 lint | PASS | 0.0s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 0.1s | mypy clean |
+| 6 sast | PASS | 0.5s | no medium/high findings |
+| 7 forbidden | PASS | 0.2s | clean; 1 reviewed exemption(s) |
+| 8 isolation | PASS | 0.1s | worker side = stdlib + numpy |
+| 9 requirements | PASS | 0.2s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 3.9s | no known vulnerabilities |
+| 11 unit+prop+integ | PASS | 93.8s | coverage 97.5% (threshold 70%) |
+| 12 security | PASS | 16.7s | security suite green |
+| 13 e2e | SKIP | 0.0s | e2e tests start at Phase 4 |
+| 14 perf/soak | SKIP | 0.0s | perf from Phase 9, soak at Phase 14 |
+| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 100%, protocol.py 100%, tls.py 100%, validation.py 100%, enrollment.py 99% |
+| 16 skip-guard | PASS | 0.1s | 1363 test cases, 0 skipped (all known); 599 test functions, +94 this phase (min 70) |
+| 17 phase-checks | PASS | 1.3s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH / P3: worker --diag ok, no secret in output |
+
+- Coverage: 97.5%
+- Test functions: 599 (+94 this phase); test cases run: 1363
+<!-- /gate:phase-3 -->

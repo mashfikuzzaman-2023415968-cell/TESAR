@@ -136,12 +136,40 @@ never hang and keep peak memory bounded.
 with a warning (console and a `LAN_IP` NET line at warning level), because a loopback address in a
 join code would make the phone unable to connect. `network.advertise_host` or `--host` overrides it.
 
+## Phase 3 controls (in place): protecting worker devices (S.7) and trusting the network (S.3.7)
+
+* **Only registry functions run.** A worker executes task kinds from the static `TASK_KINDS`
+  registry and nothing else: no code, pickles or module names cross the network. Parameters are
+  checked against the worker's *own* limits, tightened (never loosened) by WELCOME `limits`.
+* **TLS + pin + proof.** The worker sends nothing until the certificate matches its join code
+  (`PIN_FAIL` line, `SECURITY pin_mismatch`), and trusts the session only after verifying the
+  coordinator's proof (`SECURITY coordinator_proof_failed`); both then back off and retry.
+* **Credentials never on the command line.** `--join-file` (refused if group/world readable),
+  `MDC_JOIN_CODE` or `--join-code -` (stdin); any other `--join-code` value is refused.
+* **Fail-closed CLI.** Fault flags, `--allow-demo-control` and `--allow-root` require `--lab-mode`
+  (red banner); `--local` refuses faults and connects only to loopback; `--insecure-dev` only to a
+  loopback coordinator; running as root is refused. Usage/safety refusals exit with status 2,
+  authentication rejections with status 3.
+* **No inbound TCP.** The worker never listens on TCP (tested via `/proc/net/tcp*`); its only
+  inbound socket is the UDP beacon listener, which drops datagrams over 1 KB, processes at most
+  10 per second and parses strictly. A beacon is used only if its fingerprint equals the pin.
+* **Owner protection.** Bounded queue (`slots + prefetch + 1`, then `busy`), battery floor
+  (`--min-battery`, unless charging; 0 for the coordinator's own `--local` worker), cooperative
+  time limit per task (`--task-max-s`, `time_limit`), CONTROL ignored unless
+  `--lab-mode --allow-demo-control` (`SECURITY control_ignored`, `CONTROL … ignored` NET line).
+* **One external command.** Only `termux-battery-status`, resolved with `shutil.which`, run with an
+  argument list (no shell) and a 5 s timeout.
+* **Nothing else on disk.** The worker writes only its two private rotating logs (`worker.log`,
+  `worker-net.log`; directory 0700, files 0600, 5 MB × 3); task inputs live in memory only until
+  the result is sent. Security events are `SECURITY <event>` lines on `mdc.worker.security`.
+* **Fixed error strings** in `TASK_RESULT`: `busy`, `battery_low`, `integrity`,
+  `invalid_task: <detail>`, `time_limit`, `internal_error`.
+
 ## Controls still to come (spec S.12)
 
 | Phase | Controls | Tests |
 |---|---|---|
 | 2 | Kernels enforce `max_task_params` even when called directly; result schema validators | task-parameter and json-result validation tests |
-| 3 | Worker: TLS + pinning, proof check, join-file permission check, lab-mode and CONTROL gating, local limits, no listening TCP ports, a single argument-list subprocess (`termux-battery-status`), beacon fingerprint filter, battery floor, root refusal, log rotation | `security/test_sec_worker_safety.py` |
 | 4 | Server: connection limits (total and per IP), handshake/idle timeouts, auth-failure rate limiting and bans (`common/ratelimit.py`), attempt ownership, unsolicited-result handling, loopback-only trusted local worker with an ephemeral credential, live revocation, `security.jsonl` wired in | `test_sec_resource_limits.py`, `test_sec_ratelimit.py`, ownership/revocation tests |
 | 5–9 | Clamping of self-reported values in estimators, energy and reputation; bounded queues | hostile-value tests in each module |
 | 10 | Collusion-resistant verification; quarantine that survives reconnects | collusion test in `test_e2e_malicious.py` |
