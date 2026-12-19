@@ -1,0 +1,12 @@
+# Coordinator runtime dependencies (laptop).
+# No web framework or networking package, ever (spec rule 0.1.15):
+# all networking is our own code on the standard library's socket/ssl/asyncio.
+numpy            # image arrays and kernels
+Pillow           # image file I/O
+PyYAML           # configuration files
+matplotlib       # experiment plots
+scipy            # confidence intervals
+cryptography     # self-signed coordinator certificate generation only
+qrcode           # optional: ASCII QR code of a join code
+pulp             # optional: offline MILP formulation
+highspy          # optional: HiGHS solver used by pulp

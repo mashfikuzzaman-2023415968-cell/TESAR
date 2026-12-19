@@ -1,0 +1,90 @@
+# Decisions and deviations
+
+Every deviation from `TESAR_BUILD_SPEC.md`, every lint/SAST suppression and every non-obvious
+choice. Format: **date — phase — decision.** Reason. Alternatives considered.
+
+---
+
+**2026-12-19 — Phase 0 — Ports may be 0 (ephemeral) in configuration.**
+Section 5 says ports are in 1..65535. `network.tcp_port`, `network.discovery_port` and
+`dashboard.port` also accept 0, meaning "let the OS choose a free port". Reason: tests and the
+experiment runner start many coordinators in parallel and must not collide on fixed ports; the
+effective port is printed at startup. Alternative: a separate test-only flag — rejected as more
+code paths for the same thing.
+
+**2026-12-19 — Phase 0 — `redact.py` and `safe_names.py` implemented in Phase 0, not Phase 1.**
+The spec lists them under Phase 1, but the Phase 0 console network logger must already mask secrets
+and strip control characters (G.3 row 0). Implementing them once now avoids a temporary stub.
+Phase 1 keeps their tests and adds the remaining secret-handling tests (`test_sec_secrets.py`).
+
+**2026-12-19 — Phase 0 — `tests/helpers/procs.py` (`child_env`) created in Phase 0.**
+The layout tags it Phase 4, but Phase 0 already starts subprocesses (worker-side import isolation
+test). Phase 4 adds the process-group start/kill helpers to the same file.
+
+**2026-12-19 — Phase 0 — NetLog details.**
+- The event name must be in the Section 6.5 catalogue (`ValueError` otherwise), so code, catalogue
+  and `docs/PROTOCOL.md` cannot drift apart.
+- Each event has a default severity from the catalogue's Level column (e.g. `REFUSE` warn,
+  `AUTH_FAIL` fail, `PING` verbose, `HEARTBEAT` dim; `LISTEN` and `WELCOME` are green successes); call sites override it where the catalogue
+  says so (STATE→SUSPECT/DEAD warn, HTTP 4xx normal, first BEACON normal).
+- Field values never contain whitespace (replaced by `_`), so every line splits cleanly into
+  `key=value` tokens for `tests/helpers/netlog_capture.py`.
+- An in-memory text stream (no `encoding`) counts as Unicode-capable; real consoles whose encoding
+  cannot print `→ ← ↔ ·` get the ASCII arrows.
+- pytest attaches its capture handlers directly to non-propagating loggers such as `mdc.net`, so
+  the independence test checks that handlers on the root logger (where the general log lives)
+  never receive NET lines, rather than inspecting `caplog`.
+
+**2026-12-19 — Phase 0 — `load_config(..., cli=...)` takes a mapping of dotted keys.**
+Convenience flags (`--bind`, `--port`, `--advertise`, `--dashboard-port`) are passed as
+`{"network.tcp_port": 50011}`; `None` means "flag not given". Applied after `--config` and before
+`--set`, exactly as Section 5 orders them.
+
+**2026-12-19 — Phase 0 — Phase gate behaviour.**
+- The skip/regression baseline is `tests/gate_baseline.json` (committed). It is written only after
+  a full PASS and never in CI (`CI=true`).
+- The baseline also stores the number of test functions after each phase, so the gate enforces the
+  G.3 minimum of new test functions per phase (parametrized cases count once).
+- Each phase's gate summary in `PROGRESS.md` is one block that is replaced on every re-run, so the
+  file does not fill up with repeated tables.
+- Optional-dependency skips (`pulp`) and the no-LAN-interface skip of the R2 bind test are accepted
+  only if their reason is recorded here (they are: see "pulp optional" and "LAN-bind test" below).
+
+**2026-12-19 — Phase 0 — Suppressions.**
+- bandit B104 / ruff S104 on the default bind `0.0.0.0` in `config.py`: binding all interfaces is
+  the point of a LAN coordinator (lab requirement R2). The same `noqa: S104` marks one log-line
+  string in `scripts/phase_gate.py`.
+- ruff per-file ignores: `tests/**` — S101 (pytest asserts), PLR2004 (expected values), S603 (tests
+  start our own tools), S108 (temporary paths in assertions); `scripts/**` and `experiments/**` —
+  S603 (fixed argument lists of our own tools, no shell, with timeouts).
+
+**2026-12-19 — Phase 0 — pulp optional.**
+`pulp` and `highspy` are optional coordinator dependencies (offline MILP, Phase 9). Tests that need
+them skip with a reason containing "pulp" when they are not installed.
+
+**2026-12-19 — Phase 0 — LAN-bind test.**
+The R2 test (Phase 4) binds to the machine's LAN address. On a machine with no non-loopback IPv4
+interface it skips with the reason "no non-loopback IPv4 interface". The `lan_ip` fixture finds the
+address by "connecting" a UDP socket to the documentation address 198.51.100.1 (TEST-NET-2), which
+sends no packet.
+
+**2026-12-19 — Phase 0 — Lock files.**
+`requirements.lock` and `requirements-worker.lock` were generated with
+`uv pip compile --universal --python-version 3.11 --generate-hashes requirements.txt -o requirements.lock`
+(and the same for the worker file); the command is also the first comment of each lock file.
+
+**2026-12-19 — Phase 0 — Minimum Python raised from 3.10 to 3.11 (spec updated, agreed by Taeen).**
+The dependency audit found many CVEs in Pillow 12.3.0, the last Pillow release for Python 3.10; the
+fixed release (13.0.0) requires Python 3.11. A coordinator on 3.10 would therefore always run a
+vulnerable image parser. Termux ships Python 3.12+, so phones are unaffected. Changed:
+`requires-python = ">=3.11"`, ruff `py311`, mypy `3.11`, CI matrix 3.11 + 3.12, lock files
+regenerated with `--python-version 3.11`, and the spec (rule 0.1.10, rule 0.1.17, Sections 2, 3,
+G.2, G.5, Phase 0, Phase 4 and Section 15). The asyncio pitfalls that still apply to 3.11 stay in
+force (`wait_for` swallowing cancellation, `Server.wait_closed()` not waiting for handlers before
+3.12). Alternatives rejected: ignoring the Pillow advisories in pip-audit (weakens a security gate,
+forbidden by G.6), or testing only 3.12 while still claiming 3.10 support.
+
+**2026-12-19 — Phase 0 — `noqa: ASYNC109` on `mdc/common/timeutil.wait_event`.** Targeting 3.11
+enables ruff's suggestion to use `asyncio.timeout` instead of a `timeout` parameter. The spec fixes
+the signature `wait_event(event, timeout)`, and the helper exists precisely to avoid the
+`wait_for`/timeout-context cancellation trap (it is built on `asyncio.wait`). Reviewed; kept.

@@ -1,0 +1,30 @@
+# Outputs and caches
+runs/
+dist/
+build/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.coverage
+.coverage.*
+coverage.json
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+*.egg-info/
+
+# Generated test images (make them with: python scripts/make_test_images.py)
+data/images/*
+!data/images/.gitkeep
+
+# Secrets: join codes, keys, certificates, environment files (spec S.10 item 5)
+*.join
+*.pem
+*.key
+.env
+tests/fixtures/
+
+# The research paper PDF (licence may forbid redistribution; keep notes only)
+docs/paper/*.pdf
