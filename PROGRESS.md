@@ -10,7 +10,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 2 | Taeen | `phase-02-tasks-dag` | done |
 | 3 | Taeen | `phase-03-worker` | done |
 | 4 | Taeen | `phase-04-coordinator-core` | done |
-| 5 | Taeen | `phase-05-failure-recovery` | — |
+| 5 | Taeen | `phase-05-failure-recovery` | done |
 | 6 | Taeen | `phase-06-netest-chunking` | — |
 | 7 | Taeen | `phase-07-reputation` | — |
 | 8 | Sara | `phase-08-energy` | — |
@@ -320,3 +320,100 @@ computed tiles, every expected NET line on both consoles.
 - Coverage: 94.9%
 - Test functions: 685 (+86 this phase); test cases run: 1465
 <!-- /gate:phase-4 -->
+
+---
+
+## Phase 5 — Failure detection and recovery (milestone)
+
+**Owner:** Taeen · **Branch:** `phase-05-failure-recovery`
+
+### Built
+- `failure_detector.py`: a check loop every 0.25 s applies the state machine. ACTIVE → SUSPECT
+  after `suspect_after_s` without a PONG (warning only), SUSPECT → ACTIVE on the next PONG, DEAD
+  after `dead_after_s`: the TCP connection is closed (a frozen worker must come back with a new
+  session), in-flight attempts are `lost`, their tasks go back to READY, the scheduler is woken.
+  The same loop sweeps attempt timeouts. PONGs now also record the worker's queue
+  (`active_tasks`, `queued_tasks`).
+- `dispatcher.py`: `sweep_timeouts` (attempt `timeout`, `timed_out` kept, `TASK_CANCEL`, requeue
+  unless another copy is still in flight); `predicted_s` = queue wait + compute + 0.5 s until the
+  Phase 6 estimator; late results accepted only for timed-out/lost attempts, only `ok`, only from
+  the session they were sent to, only while a task still lacks a result (`late_accepted`, other
+  copies cancelled), everything else `LATE ignored` without side effects; error backoff
+  (`WorkerRecord.note_error`: 0.25 s, 0.5 s, … 10 s; a success resets it; `worker_cooldown`).
+- `reputation.py`: per-device counters of successes and failures by kind (`timeout`,
+  `disconnect`, `error`, `wrong_result`), fed at every outcome; Phase 7 turns them into rep and λ.
+- `scheduler.py`: workers in a cooldown are not eligible; trusted fallback (a task with
+  `max_attempts_per_task` primary/replica attempts is reserved for the local worker: one tile, never
+  offered to the policy, `task_fallback_local` + `FALLBACK` once per task; without a local worker a
+  single warning); local takeover when no remote worker is ACTIVE, even with `allow_local: false`.
+- `scripts/local_cluster.py` (profiles, enrollment or re-keying, 0600 join files, per-worker logs,
+  PID file, `--seed`, `--duration`, `--extra-args`, mock battery by default, the per-IP limit hint
+  only when the default 8 is too small); `scripts/chaos.py` (`--kill/--stop/--cont NAME@T`,
+  `--random-kills K --window A-B`, `--events` starts the clock at `job_started`); the four profiles
+  in `configs/cluster_profiles/`.
+- NET lines (R6): `TIMEOUT` (warning), `RETRY` (task requeued, next attempt number), `LATE accepted
+  | ignored`, `FALLBACK`, `STATE` for ACTIVE→SUSPECT→DEAD and SUSPECT→ACTIVE.
+- Phase check P5 in the gate; `cluster` test fixture; the last `asyncio.wait_for` in production
+  code (local worker stop) replaced by `asyncio.timeout`, with a test that keeps it out.
+
+### Tested
+See `docs/TESTING.md` (Phase 5). Manual run on one laptop: the coordinator CLI with
+`liveness.suspect_after_s=1`, `dead_after_s=2`, `job.base_tile=64` (2048×2048 image, 1056 tasks),
+`local_cluster.py configs/cluster_profiles/hetero_faulty6.yaml`, and `chaos.py --events …
+--stop slow-phone@1 --cont slow-phone@5`: output correct, every task done exactly once, 2 attempts
+lost and 3 timed out and recovered; slow-phone went ACTIVE→SUSPECT→DEAD (connection closed),
+reconnected with a new session after SIGCONT and became ACTIVE again.
+
+### Section 12 checklist (verified for Phase 5)
+- Blocking work (job build, reference, stage 3, PNG files, benchmark) runs in executors.
+- One reader task per connection; writes go through the connection's lock.
+- Every network read has a timeout (handshake, idle read) or belongs to a session the failure
+  detector can close.
+- Background tasks are tracked and cancelled on shutdown; the leak detector fixture fails any
+  test that leaves a pending task.
+- A result is accepted at most once (attempt status + `Job.mark_done` idempotency + late rules).
+- Every attempt ends by result, timeout, loss or cancellation; the local fallback and takeover
+  mean a job cannot hang while the local worker lives.
+- Unknown message types are logged and ignored (a limit closes spammers); malformed frames close.
+- Randomness comes from seeded `random.Random` instances (`chaos.py --seed`, worker `--seed`).
+- Times are `time.monotonic()` except wall-clock and console timestamps.
+- Looping waits use `wait_event`; production code never calls `asyncio.wait_for` (tested).
+- The server closes every connection itself on shutdown.
+- Every network action has its NET line; `check_requirements.py` passes.
+- A stalled client never delays the others (`test_concurrency.py`).
+
+### Known issues
+- Predictions still use a flat 0.5 s for the network; the Phase 6 estimator replaces it, which
+  also tightens timeouts on slow links.
+- Reputation only counts outcomes; scheduling ignores it until Phase 7/9.
+- If the trusted local worker itself is down, fallback tasks wait for its restart (it is
+  restarted with backoff); a coordinator without a local worker relies on its remote workers.
+
+<!-- gate:phase-5 -->
+#### Gate run — Phase 5
+
+**PHASE 5 GATE: PASS** — 2026-12-19T20:50:15+00:00 — branch `phase-05-failure-recovery` — Python 3.12.15
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 0.6s | Python 3.12.15; tools ok; branch phase-05-failure-recovery |
+| 2 compile | PASS | 0.0s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.0s | formatted |
+| 4 lint | PASS | 0.0s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 0.1s | mypy clean |
+| 6 sast | PASS | 0.6s | no medium/high findings |
+| 7 forbidden | PASS | 0.2s | clean; 1 reviewed exemption(s) |
+| 8 isolation | PASS | 0.1s | worker side = stdlib + numpy |
+| 9 requirements | PASS | 0.3s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 2.3s | no known vulnerabilities |
+| 11 unit+prop+integ | PASS | 114.5s | coverage 94.9% (threshold 80%) |
+| 12 security | PASS | 22.7s | security suite green |
+| 13 e2e | PASS | 230.9s | e2e green x3 |
+| 14 perf/soak | SKIP | 0.0s | perf from Phase 9, soak at Phase 14 |
+| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 100%, protocol.py 100%, ratelimit.py 100%, tls.py 100%, validation.py 100%, enrollment.py 100% |
+| 16 skip-guard | PASS | 0.1s | 1532 test cases, 0 skipped (all known); 740 test functions, +55 this phase (min 30) |
+| 17 phase-checks | PASS | 23.4s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH / P3: worker --diag ok, no secret in output / P4: 512x512 round_robin, 2 workers: output_correct, 20 attempts ok; coordinator + worker NET lines present / P5: kill (chaos.py) + drop workers: output_correct, 72 tasks done once each, 2 lost / 16 timed out recovered |
+
+- Coverage: 94.9%
+- Test functions: 740 (+55 this phase); test cases run: 1532
+<!-- /gate:phase-5 -->

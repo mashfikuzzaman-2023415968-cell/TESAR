@@ -157,6 +157,9 @@ class Coordinator:
             self.registry,
             lambda: self.server.live_connections(),  # noqa: PLW0108 - late binding
             netlog=self.netlog,
+            dispatcher=self.dispatcher,
+            close_connection=lambda wid: self.server.close_connection(wid),  # noqa: PLW0108
+            on_change=self._on_change,
         )
         self.scheduler = Scheduler(cfg, self.registry, self.dispatcher, policy)
         self.assembler = Assembler(self.output_dir, self.cache_dir)

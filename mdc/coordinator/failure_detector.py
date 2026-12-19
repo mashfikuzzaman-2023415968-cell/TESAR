@@ -1,5 +1,5 @@
-"""Liveness: the PING keepalive and heartbeat summaries (spec Phase 4, pulled
-forward from Phase 5 item 1).
+"""Liveness: PING keepalive, the SUSPECT/DEAD state machine and attempt
+timeouts (spec Phase 5 items 1-2; the keepalive part arrived in Phase 4).
 
 Every ``liveness.ping_interval_s`` a ``PING{seq, t_c}`` goes to every
 connected worker. Without it an idle worker's connection would hit the
@@ -19,7 +19,20 @@ Console (R6): each PING and PONG is a verbose NET line; once per
 ``logging.heartbeat_summary_s`` every connected worker gets one ``HEARTBEAT``
 line with ping/pong counts, RTT min/avg/max and its state.
 
-Phase 5 adds the SUSPECT/DEAD state machine and attempt timeouts here.
+State machine (spec 7.1), applied by :meth:`FailureDetector.check` every
+``CHECK_INTERVAL_S``:
+
+* ACTIVE silent for more than ``suspect_after_s`` → SUSPECT (warn). Only
+  a warning: its work is not reassigned yet;
+* SUSPECT answering a PING again → ACTIVE (in :meth:`on_pong`);
+* silent for more than ``dead_after_s`` → DEAD (:meth:`declare_dead`): its TCP
+  connection is closed (a frozen-then-resumed worker must reconnect with a
+  fresh session instead of delivering stale state on the old one), every
+  in-flight attempt is marked ``lost`` (a ``disconnect`` failure for
+  reputation), the tasks go back to READY and the scheduler is woken.
+
+The same check loop calls :meth:`Dispatcher.sweep_timeouts` (one periodic
+sweep instead of a timer per attempt, spec Phase 5 item 2).
 """
 
 from __future__ import annotations
@@ -36,13 +49,15 @@ from mdc.common.config import Config
 from mdc.common.netlog import NetLog
 from mdc.common.timeutil import monotonic
 from mdc.common.validation import clamp_battery
-from mdc.coordinator.registry import Registry
+from mdc.coordinator.registry import Registry, WorkerRecord, WorkerState
 
 log = logging.getLogger(__name__)
 
 MAX_SANE_RTT_S = 600.0
 MAX_PINGS_REMEMBERED = 64  # bounded memory for seq -> send time
 ECHO_TOLERANCE_S = 1e-6  # echoed t_c must equal what we sent (JSON float round trip)
+CHECK_INTERVAL_S = 0.25  # state machine + timeout sweep period (spec Phase 5 item 2)
+WATCHED = frozenset({WorkerState.ACTIVE, WorkerState.SUSPECT})
 
 
 class PingTarget(Protocol):
@@ -70,7 +85,7 @@ class _Window:
 
 
 class FailureDetector:
-    """Sends PINGs, records PONGs, prints heartbeat summaries."""
+    """Sends PINGs, records PONGs, detects silent workers, sweeps attempt timeouts."""
 
     def __init__(
         self,
@@ -79,12 +94,18 @@ class FailureDetector:
         connections: Callable[[], list[Any]],
         netlog: NetLog | None = None,
         clock: Callable[[], float] = monotonic,
+        dispatcher: Any = None,
+        close_connection: Callable[[str], None] | None = None,
+        on_change: Callable[[], None] | None = None,
     ) -> None:
         self.cfg = config
         self.registry = registry
         self.connections = connections  # -> PingTarget objects
         self.netlog = netlog
         self.clock = clock
+        self.dispatcher = dispatcher  # sweep_timeouts / on_disconnect
+        self.close_connection = close_connection
+        self.on_change = on_change
         self._seq = 0
         self._ping_sent: dict[int, float] = {}
         self._windows: dict[str, _Window] = {}
@@ -100,6 +121,12 @@ class FailureDetector:
             return None
         record.last_pong_t = now
         record.battery = clamp_battery(header["battery"])
+        record.reported_active = int(header.get("active_tasks", 0))
+        record.reported_queued = int(header.get("queued_tasks", 0))
+        if record.state is WorkerState.SUSPECT:
+            self.registry.set_state(record, WorkerState.ACTIVE, "pong")
+            if self.on_change is not None:
+                self.on_change()
         window = self._windows.setdefault(worker_id, _Window())
         window.pongs += 1
         sent = self._ping_sent.get(int(header["seq"]))
@@ -110,6 +137,36 @@ class FailureDetector:
             return None
         window.rtts.append(rtt)
         return rtt
+
+    # ------------------------------------------------------------- liveness
+
+    def check(self, now: float | None = None) -> list[str]:
+        """Apply the state machine once; return the ids of workers declared DEAD."""
+        now = self.clock() if now is None else now
+        lv = self.cfg.liveness
+        dead: list[str] = []
+        for record in list(self.registry):
+            if record.state not in WATCHED:
+                continue
+            silent = now - record.last_pong_t
+            if silent > lv.dead_after_s:
+                self.declare_dead(record, silent)
+                dead.append(record.worker_id)
+            elif silent > lv.suspect_after_s and record.state is not WorkerState.SUSPECT:
+                self.registry.set_state(record, WorkerState.SUSPECT, f"silent_{silent:.1f}s")
+        if self.dispatcher is not None:
+            self.dispatcher.sweep_timeouts()
+        return dead
+
+    def declare_dead(self, record: WorkerRecord, silent_s: float) -> None:
+        """No PONG for ``dead_after_s``: close it, reassign its work, wake the scheduler."""
+        self.registry.set_state(record, WorkerState.DEAD, f"silent_{silent_s:.1f}s")
+        if self.close_connection is not None:
+            self.close_connection(record.worker_id)
+        if self.dispatcher is not None:
+            self.dispatcher.on_disconnect(record, "dead")
+        if self.on_change is not None:
+            self.on_change()
 
     # ---------------------------------------------------------------- pings
 
@@ -169,6 +226,14 @@ class FailureDetector:
             await asyncio.sleep(self.cfg.liveness.ping_interval_s)
             await self.ping_all()
 
+    async def _check_loop(self) -> None:
+        while True:
+            await asyncio.sleep(CHECK_INTERVAL_S)
+            try:
+                self.check()
+            except Exception:  # one bad pass must not end failure detection for good
+                log.exception("failure check failed")
+
     async def _summary_loop(self) -> None:
         while True:
             await asyncio.sleep(self.cfg.logging.heartbeat_summary_s)
@@ -179,6 +244,7 @@ class FailureDetector:
         if not self._tasks:
             self._tasks = [
                 asyncio.create_task(self._ping_loop()),
+                asyncio.create_task(self._check_loop()),
                 asyncio.create_task(self._summary_loop()),
             ]
 
