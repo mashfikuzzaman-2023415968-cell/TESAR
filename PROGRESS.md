@@ -6,7 +6,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | Phase | Owner | Branch | Status |
 |---|---|---|---|
 | 0 | Taeen | `phase-00-skeleton` | done |
-| 1 | Taeen | `phase-01-protocol-auth` | — |
+| 1 | Taeen | `phase-01-protocol-auth` | done |
 | 2 | Taeen | `phase-02-tasks-dag` | — |
 | 3 | Taeen | `phase-03-worker` | — |
 | 4 | Taeen | `phase-04-coordinator-core` | — |
@@ -78,3 +78,65 @@ None.
 - Coverage: 98.3%
 - Test functions: 208 (+208 this phase); test cases run: 458
 <!-- /gate:phase-0 -->
+
+## Phase 1 — Protocol and authentication
+
+**Owner:** Taeen · **Branch:** `phase-01-protocol-auth`
+
+### Built
+- `mdc/common/protocol.py`: MDC1 framing (12-byte prefix checked before the body is read), every
+  message type, the error hierarchy (`WireError` → `ProtocolError`/`IntegrityError`/
+  `ConnectionClosed`; `ValidationError` → `UnknownMessageType`), `FrameLimits`, strict JSON, array
+  packing with a bounded decompressor and SHA-256 transport integrity.
+- `mdc/common/auth.py`: nonces, worker auth and coordinator proof (length-prefixed fields,
+  `MDC-W`/`MDC-C` domain separation, constant-time verification).
+- `mdc/common/tls.py` (server/client contexts, `connect_pinned`), `coordinator/certs.py` (ECDSA
+  P-256 self-signed certificate, rotation), `common/validation.py` (one validator per message
+  type, task-kind whitelist, parameter schemas, result validators, clamping),
+  `common/credentials.py` (join codes and 0600 join files), `coordinator/enrollment.py` (registry
+  with lock file and atomic writes, enroll/revoke/rotate/list, `reload_if_changed`),
+  `coordinator/security_log.py` (whitelisted audit events, reserved field names refused).
+- `coordinator/beacon.detect_lan_ip`: route trick, host-name fallback, loopback last resort with a
+  warning, `LAN_IP` NET line.
+- `mdc/cli.py`: `enroll`, `revoke`, `rotate-secret`, `list-devices`, `show-fingerprint`,
+  `rotate-cert`; join codes are never echoed.
+- Docs: `docs/PROTOCOL.md` (frames, messages, handshake, errors, worker reactions, NET lines) and
+  `docs/SECURITY_DESIGN.md` (written from spec Section S).
+- Test helpers: `tests/helpers/memory.py`, `messages.py`, `handshake.py`; conftest fixtures
+  `tls_cert`, `security_log`, `registry`, `enrolled`. Phase check P1 in the gate.
+
+### Tested
+See `docs/TESTING.md` (Phase 1). Manual check: `python -m mdc.cli enroll --name phone-a` writes a
+0600 join file and prints no secret; `list-devices` and `show-fingerprint` work.
+
+### Known issues
+None.
+
+<!-- gate:phase-1 -->
+#### Gate run — Phase 1
+
+**PHASE 1 GATE: PASS** — 2026-12-19T17:29:15+00:00 — branch `phase-01-protocol-auth` — Python 3.12.15
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 0.6s | Python 3.12.15; tools ok; branch phase-01-protocol-auth |
+| 2 compile | PASS | 0.0s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.0s | formatted |
+| 4 lint | PASS | 0.0s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 0.9s | mypy clean |
+| 6 sast | PASS | 0.3s | no medium/high findings |
+| 7 forbidden | PASS | 0.2s | clean; 1 reviewed exemption(s) |
+| 8 isolation | PASS | 0.0s | worker side = stdlib + numpy |
+| 9 requirements | PASS | 0.1s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 0.3s | no known vulnerabilities |
+| 11 unit+prop+integ | PASS | 24.0s | coverage 99.5% (threshold 70%) |
+| 12 security | PASS | 6.5s | security suite green |
+| 13 e2e | SKIP | 0.0s | e2e tests start at Phase 4 |
+| 14 perf/soak | SKIP | 0.0s | perf from Phase 9, soak at Phase 14 |
+| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 99%, protocol.py 100%, tls.py 100%, validation.py 100%, enrollment.py 99% |
+| 16 skip-guard | PASS | 0.0s | 967 test cases, 0 skipped (all known); 399 test functions, +191 this phase (min 160) |
+| 17 phase-checks | PASS | 0.1s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent |
+
+- Coverage: 99.5%
+- Test functions: 399 (+191 this phase); test cases run: 967
+<!-- /gate:phase-1 -->
