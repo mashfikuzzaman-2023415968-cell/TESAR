@@ -717,9 +717,27 @@ def _require_net(text: str, events: tuple[str, ...], who: str) -> None:
         raise StepFailed(f"{who} console lacks NET lines {missing}")
 
 
-def check_p4(gate: Gate) -> str:
-    """P4: headless 512x512 job with 2 enrolled workers (round_robin) -> output_correct;
-    both consoles show the Phase 4 NET lines with valid timestamps."""
+@dataclass
+class CliRun:
+    """Outcome of :func:`_cli_job`: the report, events and every console."""
+
+    report: dict[str, Any]
+    events: list[dict[str, Any]]
+    coord_out: str
+    worker_outs: list[str]
+
+
+def _cli_job(
+    worker_flags: list[list[str]],
+    sets: list[str],
+    chaos: tuple[str, ...] = (),
+    timeout_s: float = 300,
+) -> CliRun:
+    """Run a real headless coordinator plus one enrolled worker per entry of
+    ``worker_flags`` (each its own process, loopback, TLS) until the job ends.
+
+    ``chaos``: arguments for ``scripts/chaos.py`` (workers are named ``gate-w1``,
+    ``gate-w2``, ...; its clock starts at the coordinator's ``job_started``)."""
     import socket  # noqa: PLC0415
 
     _import_repo()
@@ -740,11 +758,19 @@ def check_p4(gate: Gate) -> str:
                 tmp / f"w{i}.join",
                 registry.enroll(f"gate-w{i}", "127.0.0.1", port, cert.fingerprint),
             )
-            for i in (1, 2)
+            for i in range(1, len(worker_flags) + 1)
         ]
         env = {**os.environ, "HOME": tmp_dir, "PYTHONPATH": str(ROOT)}
         env.pop("MDC_JOIN_CODE", None)
         out = tmp / "run"
+        settings = [
+            f"security.state_dir={state}",
+            "network.beacon_modes=[]",
+            f"job.image_path={ROOT / 'data' / 'images' / 'test_512.png'}",
+            "job.blur_radius=1",
+            "job.blur_iterations=2",
+            *sets,
+        ]
         coord_cmd = py(
             "-m",
             "mdc.coordinator",
@@ -753,7 +779,7 @@ def check_p4(gate: Gate) -> str:
             "--run-job",
             "--exit-after-job",
             "--wait-workers",
-            "2",
+            str(len(worker_flags)),
             "--wait-timeout-s",
             "60",
             "--job-timeout-s",
@@ -764,18 +790,7 @@ def check_p4(gate: Gate) -> str:
             str(port),
             "--output-dir",
             str(out),
-            "--set",
-            f"security.state_dir={state}",
-            "--set",
-            "network.beacon_modes=[]",
-            "--set",
-            "scheduler.policy=round_robin",
-            "--set",
-            f"job.image_path={ROOT / 'data' / 'images' / 'test_512.png'}",
-            "--set",
-            "job.blur_radius=1",
-            "--set",
-            "job.blur_iterations=2",
+            *(arg for item in settings for arg in ("--set", item)),
         )
         print(f"  $ {' '.join(coord_cmd)}", flush=True)
         procs: list[subprocess.Popen[str]] = []
@@ -789,7 +804,7 @@ def check_p4(gate: Gate) -> str:
                 stderr=subprocess.STDOUT,
             )
             procs.append(coord)
-            for join in joins:
+            for join, flags in zip(joins, worker_flags, strict=True):
                 procs.append(
                     subprocess.Popen(  # fixed argv of our own tool, no shell
                         py(
@@ -804,6 +819,7 @@ def check_p4(gate: Gate) -> str:
                             f"127.0.0.1:{port}",
                             "--log-dir",
                             str(tmp / f"logs-{join.stem}"),
+                            *flags,
                         ),
                         cwd=tmp,
                         env=env,
@@ -812,27 +828,115 @@ def check_p4(gate: Gate) -> str:
                         stderr=subprocess.STDOUT,
                     )
                 )
-            coord_out, _ = coord.communicate(timeout=300)
+            chaos_proc = None
+            if chaos:
+                pids = tmp / "pids.json"
+                pids.write_text(
+                    json.dumps({f"gate-w{i}": p.pid for i, p in enumerate(procs[1:], 1)})
+                )
+                chaos_proc = subprocess.Popen(  # fixed argv of our own tool, no shell
+                    py(
+                        str(ROOT / "scripts" / "chaos.py"),
+                        "--pids",
+                        str(pids),
+                        "--events",
+                        str(out / "events.jsonl"),
+                        *chaos,
+                    ),
+                    cwd=tmp,
+                    env=env,
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                )
+                procs.append(chaos_proc)
+            coord_out, _ = coord.communicate(timeout=timeout_s)
         finally:
             for proc in procs:
                 if proc.poll() is None:
                     proc.kill()
         worker_outs = [proc.communicate(timeout=30)[0] for proc in procs[1:]]
+        if chaos:
+            chaos_out = worker_outs.pop()
+            print("  chaos: " + chaos_out.strip().replace("\n", "; "), flush=True)
+            if "-> ok" not in chaos_out:
+                raise StepFailed(f"chaos.py did not act: {chaos_out.strip()[-300:]}")
         if coord.returncode != 0:
             print(coord_out[-3000:])
             raise StepFailed(f"coordinator exited with {coord.returncode}")
         report = json.loads((out / "report.json").read_text())
-        if report.get("output_correct") is not True:
-            raise StepFailed(f"output_correct={report.get('output_correct')}")
-        remote = [w for w in report["per_worker"].values() if not w["trusted"]]
-        if len(remote) != 2 or any(w["tasks_ok"] < 1 for w in remote):  # noqa: PLR2004
-            raise StepFailed("not every remote worker completed a task")
-        _require_net(coord_out, P4_COORD_EVENTS, "coordinator")
-        for i, text in enumerate(worker_outs, 1):
-            _require_net(text, P4_WORKER_EVENTS, f"worker {i}")
+        events = [
+            json.loads(line)
+            for line in (out / "events.jsonl").read_text().splitlines()
+            if line.strip()
+        ]
+    if report.get("output_correct") is not True:
+        raise StepFailed(f"output_correct={report.get('output_correct')}")
+    return CliRun(report, events, coord_out, worker_outs)
+
+
+def check_p4(gate: Gate) -> str:
+    """P4: headless 512x512 job with 2 enrolled workers (round_robin) -> output_correct;
+    both consoles show the Phase 4 NET lines with valid timestamps."""
+    run = _cli_job([[], []], ["scheduler.policy=round_robin"])
+    remote = [w for w in run.report["per_worker"].values() if not w["trusted"]]
+    if len(remote) != 2 or any(w["tasks_ok"] < 1 for w in remote):  # noqa: PLR2004
+        raise StepFailed("not every remote worker completed a task")
+    _require_net(run.coord_out, P4_COORD_EVENTS, "coordinator")
+    for i, text in enumerate(run.worker_outs, 1):
+        _require_net(text, P4_WORKER_EVENTS, f"worker {i}")
     return (
-        f"512x512 round_robin, 2 workers: output_correct, {report['attempts_ok']} attempts ok; "
-        "coordinator + worker NET lines present"
+        f"512x512 round_robin, 2 workers: output_correct, {run.report['attempts_ok']} "
+        "attempts ok; coordinator + worker NET lines present"
+    )
+
+
+P5_LIVENESS = [
+    "liveness.ping_interval_s=0.25",
+    "liveness.suspect_after_s=1.0",
+    "liveness.dead_after_s=2.0",
+    "liveness.task_timeout_min_s=1.0",
+    "liveness.task_timeout_factor=3.0",
+    "liveness.task_timeout_slack_s=0.5",
+]
+P5_COORD_EVENTS = ("TIMEOUT", "RETRY", "STATE", "DISCONNECT")
+
+
+def check_p5(gate: Gate) -> str:
+    """P5: a real CLI run (64 tiles, remote workers only, local fallback) where
+    ``scripts/chaos.py`` SIGKILLs worker 1 one second into the job and worker 2
+    drops every result -> output_correct, no duplicate DONE, lost *and* timed-out
+    attempts recovered, TIMEOUT/RETRY/STATE/DISCONNECT NET lines."""
+    slow = ["--lab-mode", "--net-delay-ms", "400"]
+    run = _cli_job(
+        [slow, [*slow, "--drop-prob", "1.0"], slow],
+        [
+            *P5_LIVENESS,
+            "scheduler.policy=round_robin",
+            "scheduler.allow_local=false",
+            "job.base_tile=64",
+        ],
+        chaos=("--kill", "gate-w1@1"),
+    )
+    done: dict[str, int] = {}
+    for event in run.events:
+        if event["type"] == "task_done":
+            done[event["task_id"]] = done.get(event["task_id"], 0) + 1
+    duplicated = sorted(t for t, n in done.items() if n > 1)
+    if duplicated:
+        raise StepFailed(f"tasks completed twice: {duplicated[:5]}")
+    report = run.report
+    if report["attempts_lost"] < 1 or report["attempts_timeout"] < 1:
+        raise StepFailed(
+            f"faults did not hit the job: lost={report['attempts_lost']}, "
+            f"timeout={report['attempts_timeout']}"
+        )
+    if report["per_worker"]["gate-w2"]["tasks_ok"] != 0:
+        raise StepFailed("the dropping worker had results accepted")
+    _require_net(run.coord_out, P5_COORD_EVENTS, "coordinator")
+    return (
+        f"kill (chaos.py) + drop workers: output_correct, {len(done)} tasks done once each, "
+        f"{report['attempts_lost']} lost / {report['attempts_timeout']} timed out recovered"
     )
 
 
@@ -842,6 +946,7 @@ PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     2: check_p2,
     3: check_p3,
     4: check_p4,
+    5: check_p5,
 }
 
 
