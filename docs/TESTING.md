@@ -71,3 +71,19 @@ Run one layer: `python -m pytest -m security`. Run everything except slow layers
   kernels refuse bad parameters even when called directly.
 - `tests/test_cli.py` — `reference`, `--check-hash` (match, mismatch, no config, numpy-only run),
   `compare`, `bench`, one-line errors.
+
+## Phase 3
+
+- `tests/test_worker_units.py` — battery parsers (Termux incl. `UNPLUGGED`, sysfs incl. online
+  mains = charging, mock drain), corruption (plausible, same shape/dtype, collusion key gives
+  identical corruption), shaper math, fault settings, beacon parsing, limit tightening.
+- `tests/test_worker_integration.py` — against a stub coordinator over real TLS: handshake,
+  PINGs answered while computing, tasks, cancel, busy, limits, integrity, time limit, battery
+  floor, probe and shaping, faults, CONTROL, reconnect after a restart, REJECT exit codes.
+- `tests/test_worker_netlog.py` — the NET line for every step (normal, verbose, quiet), REJECT,
+  PIN_FAIL then RECONNECT, DISCONNECT/RECONNECT, beacon fallback, beacon ignore reasons printed
+  once, jittered and capped backoff, CLI flags and banner, a real worker process's console.
+- `tests/security/test_sec_worker_safety.py` — join-file permissions, `--join-code` other than `-`
+  refused, lab-mode gating, CONTROL ignored, unknown task kinds, oversize/rate-limited beacons,
+  no listening TCP socket (Linux `/proc`), only its own logs written, root refusal, SIGTERM,
+  `--diag` never prints secrets.

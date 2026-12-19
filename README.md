@@ -64,6 +64,14 @@ python -m mdc.cli bench                        # this machine's ms per work unit
 python -m mdc.cli reference --check-hash       # MATCH on every correct platform (phones too)
 ```
 
+Starting a worker (from Phase 3; the coordinator arrives in Phase 4):
+
+```bash
+python -m mdc.worker --join-file phone-a.join                       # finds the coordinator by beacon
+python -m mdc.worker --join-file phone-a.join --coordinator 192.168.0.10:50010
+python -m mdc.worker --join-file phone-a.join --diag                # diagnostics, never secrets
+```
+
 ## Development
 
 - Specification: `TESAR_BUILD_SPEC.md` (single source of truth).

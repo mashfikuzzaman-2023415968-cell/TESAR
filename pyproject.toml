@@ -89,8 +89,9 @@ max-statements = 60
 [tool.ruff.lint.per-file-ignores]
 # Tests: asserts are how pytest works (S101); literal numbers in assertions are
 # the expected values (PLR2004); tests spawn our own tools with fixed argv (S603);
-# tests assert the all-interfaces default bind address (S104).
-"tests/**" = ["S101", "PLR2004", "S603", "S108", "S104"]
+# tests assert the all-interfaces default bind address (S104); test helpers take a
+# plain timeout argument (ASYNC109).
+"tests/**" = ["S101", "PLR2004", "S603", "S108", "S104", "ASYNC109"]
 # Gate/tool scripts run our own fixed tool commands (argv lists, no shell,
 # timeouts) — see DECISIONS.md "ruff S603 in scripts".
 "scripts/**" = ["S603"]

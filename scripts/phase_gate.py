@@ -646,10 +646,59 @@ def check_p2(gate: Gate) -> str:
     )
 
 
+def check_p3(gate: Gate) -> str:
+    """P3: worker ``--diag`` runs and prints no secret (output scanned for the join secret)."""
+    import base64  # noqa: PLC0415
+
+    _import_repo()
+    from mdc.common.credentials import encode_join_code, write_join_file  # noqa: PLC0415
+    from mdc.coordinator.certs import generate_certificate  # noqa: PLC0415
+    from mdc.coordinator.enrollment import DeviceRegistry  # noqa: PLC0415
+
+    with tempfile.TemporaryDirectory() as tmp:
+        state = Path(tmp) / "state"
+        cert = generate_certificate(state, 30)
+        code = DeviceRegistry(state).enroll("gate-diag", "127.0.0.1", 50010, cert.fingerprint)
+        join = write_join_file(Path(tmp) / "gate.join", code)
+        proc = run(
+            py(
+                "-m",
+                "mdc.worker",
+                "--diag",
+                "--join-file",
+                str(join),
+                "--battery",
+                "mock",
+                "--diag-listen-s",
+                "0.5",
+                "--discovery-port",
+                "0",
+            ),
+            timeout=300,
+            env={**os.environ, "HOME": tmp},
+        )
+        expect_ok(proc, "mdc.worker --diag")
+        output = proc.stdout + proc.stderr
+        secret_forms = [
+            code.secret.hex(),
+            base64.urlsafe_b64encode(code.secret).decode().rstrip("="),
+            base64.b64encode(code.secret).decode(),
+            encode_join_code(code),
+            "MDC1.",
+        ]
+        leaked = [f for f in secret_forms if f in output]
+        if leaked:
+            raise StepFailed("worker --diag output contains secret material")
+        if "benchmark" not in output:
+            raise StepFailed("worker --diag output incomplete")
+    return "worker --diag ok, no secret in output"
+
+
 PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     0: check_p0,
     1: check_p1,
     2: check_p2,
+    3: check_p3,
 }
 
 
