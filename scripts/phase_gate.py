@@ -694,11 +694,154 @@ def check_p3(gate: Gate) -> str:
     return "worker --diag ok, no secret in output"
 
 
+P4_COORD_EVENTS = ("ACCEPT", "HELLO", "WELCOME", "TASK_ASSIGN", "TASK_RESULT")
+P4_WORKER_EVENTS = ("CONNECT", "TLS", "WELCOME", "TASK_ASSIGN", "TASK_RESULT")
+
+
+def _net_events(text: str) -> list[str]:
+    """EVENT column of every well-formed NET line (timestamp regex checked)."""
+    found = []
+    for line in text.splitlines():
+        if NET_LINE_RE.match(line):
+            parts = line.split()
+            # date time NET role arrow peer EVENT ...
+            if len(parts) >= 7:  # noqa: PLR2004 - the NET line layout
+                found.append(parts[6])
+    return found
+
+
+def _require_net(text: str, events: tuple[str, ...], who: str) -> None:
+    seen = set(_net_events(text))
+    missing = [e for e in events if e not in seen]
+    if missing:
+        raise StepFailed(f"{who} console lacks NET lines {missing}")
+
+
+def check_p4(gate: Gate) -> str:
+    """P4: headless 512x512 job with 2 enrolled workers (round_robin) -> output_correct;
+    both consoles show the Phase 4 NET lines with valid timestamps."""
+    import socket  # noqa: PLC0415
+
+    _import_repo()
+    from mdc.common.credentials import write_join_file  # noqa: PLC0415
+    from mdc.coordinator.certs import generate_certificate  # noqa: PLC0415
+    from mdc.coordinator.enrollment import DeviceRegistry  # noqa: PLC0415
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp = Path(tmp_dir)
+        state = tmp / "state"
+        cert = generate_certificate(state, 30)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = int(sock.getsockname()[1])
+        registry = DeviceRegistry(state)
+        joins = [
+            write_join_file(
+                tmp / f"w{i}.join",
+                registry.enroll(f"gate-w{i}", "127.0.0.1", port, cert.fingerprint),
+            )
+            for i in (1, 2)
+        ]
+        env = {**os.environ, "HOME": tmp_dir, "PYTHONPATH": str(ROOT)}
+        env.pop("MDC_JOIN_CODE", None)
+        out = tmp / "run"
+        coord_cmd = py(
+            "-m",
+            "mdc.coordinator",
+            "--headless",
+            "--no-color",
+            "--run-job",
+            "--exit-after-job",
+            "--wait-workers",
+            "2",
+            "--wait-timeout-s",
+            "60",
+            "--job-timeout-s",
+            "240",
+            "--bind",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--output-dir",
+            str(out),
+            "--set",
+            f"security.state_dir={state}",
+            "--set",
+            "network.beacon_modes=[]",
+            "--set",
+            "scheduler.policy=round_robin",
+            "--set",
+            f"job.image_path={ROOT / 'data' / 'images' / 'test_512.png'}",
+            "--set",
+            "job.blur_radius=1",
+            "--set",
+            "job.blur_iterations=2",
+        )
+        print(f"  $ {' '.join(coord_cmd)}", flush=True)
+        procs: list[subprocess.Popen[str]] = []
+        try:
+            coord = subprocess.Popen(  # fixed argv of our own tool, no shell
+                coord_cmd,
+                cwd=tmp,
+                env=env,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+            procs.append(coord)
+            for join in joins:
+                procs.append(
+                    subprocess.Popen(  # fixed argv of our own tool, no shell
+                        py(
+                            "-m",
+                            "mdc.worker",
+                            "--join-file",
+                            str(join),
+                            "--battery",
+                            "mock",
+                            "--no-color",
+                            "--coordinator",
+                            f"127.0.0.1:{port}",
+                            "--log-dir",
+                            str(tmp / f"logs-{join.stem}"),
+                        ),
+                        cwd=tmp,
+                        env=env,
+                        text=True,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                    )
+                )
+            coord_out, _ = coord.communicate(timeout=300)
+        finally:
+            for proc in procs:
+                if proc.poll() is None:
+                    proc.kill()
+        worker_outs = [proc.communicate(timeout=30)[0] for proc in procs[1:]]
+        if coord.returncode != 0:
+            print(coord_out[-3000:])
+            raise StepFailed(f"coordinator exited with {coord.returncode}")
+        report = json.loads((out / "report.json").read_text())
+        if report.get("output_correct") is not True:
+            raise StepFailed(f"output_correct={report.get('output_correct')}")
+        remote = [w for w in report["per_worker"].values() if not w["trusted"]]
+        if len(remote) != 2 or any(w["tasks_ok"] < 1 for w in remote):  # noqa: PLR2004
+            raise StepFailed("not every remote worker completed a task")
+        _require_net(coord_out, P4_COORD_EVENTS, "coordinator")
+        for i, text in enumerate(worker_outs, 1):
+            _require_net(text, P4_WORKER_EVENTS, f"worker {i}")
+    return (
+        f"512x512 round_robin, 2 workers: output_correct, {report['attempts_ok']} attempts ok; "
+        "coordinator + worker NET lines present"
+    )
+
+
 PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     0: check_p0,
     1: check_p1,
     2: check_p2,
     3: check_p3,
+    4: check_p4,
 }
 
 

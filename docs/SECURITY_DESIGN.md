@@ -165,12 +165,50 @@ join code would make the phone unable to connect. `network.advertise_host` or `-
 * **Fixed error strings** in `TASK_RESULT`: `busy`, `battery_low`, `integrity`,
   `invalid_task: <detail>`, `time_limit`, `internal_error`.
 
+## Phase 4 controls (in place): the coordinator's server (S.6, S.8)
+
+* **Limits right after TLS.** `asyncio.start_server(..., ssl=ctx, ssl_handshake_timeout=...)`
+  finishes TLS before our handler runs; the handler then refuses at once a banned IP, a
+  connection beyond `network.max_connections`, or beyond `network.max_connections_per_ip`
+  (security event `connection_limit`, console `REFUSE reason=ban|limit|per_ip_limit`, and a
+  warning naming `network.max_connections_per_ip`). Rejecting before TLS would need `start_tls`;
+  TLS is cheap next to the limits it protects, and a slowloris that never finishes TLS is cut by
+  `ssl_handshake_timeout`.
+* **Bounded handshake and idle time.** CHALLENGE/HELLO/WELCOME must finish within
+  `handshake_timeout_s` (`asyncio.timeout`, never `wait_for`); after authentication a connection
+  that sends nothing (not even a PONG) for `idle_read_timeout_s` is closed — including one that
+  stalls in the middle of a frame (tested, R3).
+* **Auth-failure bans** (`common/ratelimit.FailureTracker`, 100 % covered): every failed handshake
+  (bad MAC, unknown or revoked id, missing/invalid HELLO, trusted-local spoof, handshake timeout)
+  counts for the peer IP; `auth_fail_limit` failures within `auth_fail_window_s` ban the IP for
+  `auth_ban_s` (`ip_banned`); a successful authentication clears the IP's history. Memory is
+  bounded (LRU of 1024 IPs), so address spraying cannot exhaust it.
+* **Attempt ownership** (S.8 item 2): a `TASK_RESULT` is accepted only on the session the attempt
+  was sent to; otherwise `result_from_wrong_worker` is logged, nothing is stored and the sender is
+  charged a failure. **Unsolicited results** (unknown attempt ids) are logged
+  (`unsolicited_result`); a fourth within a minute disconnects the sender and adds a strike.
+* **What a result must pass before it is stored:** ownership, still in flight (late results are
+  ignored), `status`, payload SHA-256 (a mismatch is a transmission error: rescheduled, not held
+  against the worker), exact output shape and dtype or the JSON schema of its kind, the row pixel
+  count for row statistics, and the DAG epoch check. Self-reported `compute_ms`/`queue_ms` are
+  clamped to the round trip the coordinator measured; HELLO slots, benchmark and battery are
+  clamped before use.
+* **Trusted local worker** (S.8 item 4): a fresh random credential per coordinator run, kept in
+  memory only, handed to the child through the `MDC_JOIN_CODE` environment variable (never argv,
+  which `ps` shows to every user). The server accepts it only from a loopback peer, it must claim
+  `trusted_local`, and no enrolled credential may claim it (`trusted_local_spoof`).
+* **Live revocation** (S.4.5): every 2 s the device registry is re-read if it changed, and
+  sessions of revoked or re-keyed devices are closed (`device_revoked_session_closed`).
+* **Too many unexpected messages** (> 10 of unknown type) or any invalid frame closes the
+  connection; only validated messages reach the components.
+* **Console lines never carry secrets**: field names are never secret-like, and the security test
+  of the AUTH_FAIL lines checks that the device secret does not appear.
+
 ## Controls still to come (spec S.12)
 
 | Phase | Controls | Tests |
 |---|---|---|
 | 2 | Kernels enforce `max_task_params` even when called directly; result schema validators | task-parameter and json-result validation tests |
-| 4 | Server: connection limits (total and per IP), handshake/idle timeouts, auth-failure rate limiting and bans (`common/ratelimit.py`), attempt ownership, unsolicited-result handling, loopback-only trusted local worker with an ephemeral credential, live revocation, `security.jsonl` wired in | `test_sec_resource_limits.py`, `test_sec_ratelimit.py`, ownership/revocation tests |
 | 5–9 | Clamping of self-reported values in estimators, energy and reputation; bounded queues | hostile-value tests in each module |
 | 10 | Collusion-resistant verification; quarantine that survives reconnects | collusion test in `test_e2e_malicious.py` |
 | 11 | Dashboard: admin token login, sessions, CSRF, Origin/Host checks, CSP and headers, safe DOM rendering, hardened HTTP/WebSocket parser | `test_sec_dashboard.py`, `test_sec_http.py`, `property/test_fuzz_http.py` |

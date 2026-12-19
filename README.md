@@ -64,13 +64,24 @@ python -m mdc.cli bench                        # this machine's ms per work unit
 python -m mdc.cli reference --check-hash       # MATCH on every correct platform (phones too)
 ```
 
-Starting a worker (from Phase 3; the coordinator arrives in Phase 4):
+Running a job (from Phase 4; the TESAR policy itself arrives in Phase 9, so choose a baseline):
 
 ```bash
-python -m mdc.worker --join-file phone-a.join                       # finds the coordinator by beacon
-python -m mdc.worker --join-file phone-a.join --coordinator 192.168.0.10:50010
-python -m mdc.worker --join-file phone-a.join --diag                # diagnostics, never secrets
+python -m mdc.cli enroll --name w1 --out w1.join
+python -m mdc.cli enroll --name w2 --out w2.join
+# terminal 1: the coordinator prints its LAN address and the exact worker command
+python -m mdc.coordinator --headless --run-job --wait-workers 2 --set scheduler.policy=round_robin
+# terminals 2 and 3 (or other machines on the same Wi-Fi):
+python -m mdc.worker --join-file w1.join                            # finds the coordinator by beacon
+python -m mdc.worker --join-file w2.join --coordinator 192.168.0.10:50010
+python -m mdc.worker --join-file w1.join --diag                     # diagnostics, never secrets
 ```
+
+Coordinator flags: `--bind HOST`, `--port N`, `--advertise HOST`, `--net-log quiet|normal|verbose`,
+`--no-color`, `--log-level`, `--output-dir DIR`, `--exit-after-job`, `--wait-timeout-s S`. Results
+go to `runs/latest/` (`output.png`, `reference.png`, `report.json`, `events.jsonl`,
+`coordinator.log`, `coordinator-net.log`). Exit status: 0 correct output, 1 incorrect or failed
+job, 2 configuration error.
 
 ## Development
 

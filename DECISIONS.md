@@ -117,3 +117,48 @@ rotating log in its app directory. Two handlers rotating one file would corrupt 
 keeps two private (0600) rotating logs in the same 0700 directory: `worker.log` (diagnostics and
 `SECURITY ...` lines) and `worker-net.log` (NET lines). Nothing else is written; the safety test
 checks exactly these files.
+
+**2026-12-20 — Phase 4 — Subnet broadcast assumes a /24 network.** Beacons go to
+`255.255.255.255`, to the advertised address's /24 broadcast address and to the multicast group.
+Reading the real netmask portably needs platform-specific code (`ioctl`, `ip`, Windows APIs);
+/24 is what home and lab Wi-Fi use, and the limited broadcast and multicast copies still reach
+workers on larger subnets.
+
+**2026-12-20 — Phase 4 — Coordinator NET lines show attempt ids as their first 12 characters.**
+`att_` plus 16 hex digits made `TASK_ASSIGN`/`TASK_RESULT` lines exceed the 160-character limit and
+lose their last fields. The coordinator prints `att_` plus 8 hex digits, a prefix of the full id
+the worker prints and `events.jsonl` records, so grep still finds every line. `TASK_RESULT` lists
+`error`, `bytes` and `total` before `compute`, and omits `compute` for results that were not used,
+so an over-long line (very long device names) loses only the least important field.
+
+**2026-12-20 — Phase 4 — The coordinator's `HELLO` line shows `ip:port`, not a name.** HELLO is
+printed before authentication, when the claimed identity is not verified yet; showing a name
+there would let anyone put any device name on the coordinator's console. From `WELCOME` on, the
+peer column is `name@ip`.
+
+**2026-12-20 — Phase 4 — `WorkerRecord` fields beyond spec 7.1.** `speed` (EWMA of ms per work
+unit per task kind, spec 8.6), `tiles_done` (accepted task results), `attempts_sent` and
+`chunk_tiles_sent` (average chunk size), `peer_ip` (console peer column). Later phases add their
+own (`cooldown_until`/`error_streak` in Phase 5, probe bookkeeping in Phase 6, `battery_start` and
+energy fields in Phase 8).
+
+**2026-12-20 — Phase 4 — What was pulled forward, and how little.** The PING keepalive lives in
+`failure_detector.py` (Phase 5 adds the SUSPECT/DEAD checks and attempt timeouts to the same
+class); pings go to all workers concurrently, each send bounded by one ping interval, so a peer
+that stopped reading cannot delay the others. Workers go PROBING → ACTIVE right after WELCOME
+(`reason=probe skipped`) until the Phase 6 probe. Predictions (`queue + transfer + compute`) use
+no RTT and `netest.default_bw_bytes_per_s` until the Phase 6 estimator. The attempt timeout is
+computed and recorded now but enforced from Phase 5.
+
+**2026-12-20 — Phase 4 — Reports contain only what exists.** `report.json` and `snapshot.json`
+leave out fields whose model arrives later (reputation and λ, energy, RTT/bandwidth estimates,
+verification and replication counters) instead of filling them with placeholders, following
+spec Section 10. Each phase adds its fields.
+
+**2026-12-20 — Phase 4 — `coordinator-net.log` next to `coordinator.log`.** As on the worker
+(Phase 3), NET lines go to their own rotating file in the output directory, so two handlers never
+rotate one file.
+
+**2026-12-20 — Phase 4 — Beacon `name` is the host name.** Reduced to the characters the beacon
+label allows (`[A-Za-z0-9_.-]`, 64 at most), `coordinator` if nothing is left. Workers print it in
+their `BEACON` line (`coord=lab-laptop`), which helps when two coordinators share a network.

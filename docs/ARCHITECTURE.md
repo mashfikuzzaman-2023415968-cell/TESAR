@@ -1,0 +1,96 @@
+# Architecture
+
+How the coordinator is put together. Written in Phase 4 (coordinator core) and extended by later
+phases; the wire protocol is in `docs/PROTOCOL.md`, security in `docs/SECURITY_DESIGN.md`.
+
+## Processes
+
+```
+                        ┌──────────────────────── coordinator (laptop) ────────────────────────┐
+  UDP beacon  ◄──────── │ BeaconSender ── 255.255.255.255, subnet /24 broadcast, 239.255.77.77 │
+                        │                                                                       │
+  worker ── TLS/TCP ──► │ Server ──► Connection (one per worker, own write lock)                │
+  (phone, laptop)       │   │  handshake: CHALLENGE / HELLO / WELCOME, limits, bans             │
+                        │   │  reader:  PONG ──► FailureDetector    TASK_RESULT ──► Dispatcher  │
+                        │   ▼                                                                   │
+                        │ Registry (WorkerRecord, state machine) ◄── FailureDetector (PINGs)    │
+                        │   ▲                                                                   │
+                        │ Scheduler ── Policy.assign(ctx) ──► Dispatcher ── TASK_ASSIGN ──►     │
+                        │   ▲                                   │                               │
+                        │ Job (DAG of tiles, rows, final) ◄─────┘   Assembler ── output.png     │
+                        │                                                                       │
+  local worker ◄─────── │ LocalWorker: `python -m mdc.worker --local` over loopback (trusted)   │
+                        └───────────────────────────────────────────────────────────────────────┘
+```
+
+Everything runs on one asyncio event loop. Blocking work (job building, the reference image,
+stage-3 assembly, PNG encoding, the benchmark) runs in threads, so the loop only does networking
+and bookkeeping and never blocks for more than a few milliseconds (tested by
+`tests/test_concurrency.py`, R3).
+
+## Components (`mdc/coordinator/`)
+
+| Module | Role |
+|---|---|
+| `coordinator.py` | Builds and wires every component; `start()`, `run_job()`, `stop()` in dependency order |
+| `__main__.py` | CLI, banner (bind address, LAN addresses, worker command, fingerprint, policy), exit codes |
+| `server.py` | `asyncio.start_server` with TLS; ban and connection limits right after TLS; handshake; per-connection reader; live revocation |
+| `registry.py` | `WorkerRecord` per enrolled `worker_id` (survives reconnects); state machine; `STATE` lines |
+| `failure_detector.py` | PING keepalive (concurrent sends, each bounded by one interval), PONG bookkeeping, `HEARTBEAT` summaries. Phase 5 adds SUSPECT/DEAD and timeouts |
+| `scheduler.py` | Event-driven loop: wakes on any change or every 0.5 s; enforces capacity and validity of every policy decision |
+| `policies/` | Pure decision functions (`local`, `round_robin` now; `fastest` Phase 6; `most_reliable`, `tesar` Phase 9) |
+| `dispatcher.py` | Attempts: send, result checks (ownership, late, integrity, schema, staleness), accept, requeue, cancel |
+| `job.py`, `job_builder.py` | Task DAG and its construction (Phase 2) |
+| `assembler.py` | Reference in a background thread (cached in `runs/.cache/`), stage 3, comparison |
+| `metrics.py` | `report.json` |
+| `local_worker.py` | Ephemeral credential, supervised subprocess, restart with backoff |
+| `beacon.py` | LAN address detection and UDP beacons |
+
+## One job, step by step
+
+1. `run_job()` builds the job in a thread, starts the reference computation in another thread,
+   writes `snapshot.json` and emits `job_started`.
+2. The scheduler wakes up, collects eligible workers (ACTIVE and
+   `len(inflight) < slots + prefetch`), asks the policy and re-checks each assignment.
+3. The dispatcher packs the chunk input, records an `Attempt` and writes `TASK_ASSIGN` in a
+   background task (a slow link never blocks scheduling).
+4. Each `TASK_RESULT` passes the ownership, lateness, integrity, schema and staleness checks
+   before it is stored; accepted results refine the worker's speed EWMA and wake the scheduler.
+5. When every stage-2 task is done, stage 3 runs in a thread, `output.png` is compared with the
+   reference and `report.json` is written (`output_correct`, `differing_pixels`).
+6. A disconnect marks the worker DEAD (LEFT after `BYE`) and requeues its in-flight attempts.
+
+## Events and console lines
+
+Every event in `events.jsonl` that corresponds to network activity also produces a console NET
+line (spec Section 10 and 6.5). This is the single place where the mapping is kept.
+
+| `events.jsonl` type | NET line(s) | Side | Since |
+|---|---|---|---|
+| `coordinator_started` | `LISTEN`, `LAN_IP`, first `BEACON` per destination | coord | 4 |
+| — (beacon datagrams) | `BEACON` (verbose each; normal summary every 30 s) | coord | 4 |
+| `worker_auth_failed` | `AUTH_FAIL`, `REJECT` (and `REFUSE` once banned) | coord | 4 |
+| — (limits, bans) | `REFUSE` (reason `limit`, `per_ip_limit`, `ban`) | coord | 4 |
+| `worker_connected` | `ACCEPT`, `HELLO`, `WELCOME` | coord | 4 |
+| `worker_state` | `STATE` (warning for SUSPECT, DEAD, QUARANTINED) | coord | 4 |
+| `attempt_sent` | `TASK_ASSIGN` | both | 3/4 |
+| `attempt_result` | `TASK_RESULT` (and `INTEGRITY_FAIL` / `INVALID` before a failed one) | both | 3/4 |
+| `attempt_cancelled` | `TASK_CANCEL` | both | 3/4 |
+| `attempt_late` | `LATE` | coord | 4 |
+| `attempt_lost` | `DISCONNECT` (with `requeue=N`) | coord | 4 |
+| `worker_strike` | `STRIKE` | coord | 4 |
+| — (keepalive) | `PING`, `PONG` (verbose), `HEARTBEAT` (every `heartbeat_summary_s`) | both | 3/4 |
+| — (every frame) | `SEND`, `RECV` (verbose) | both | 3/4 |
+| — (shutdown) | `DISCONNECT` per worker, `STOP` | coord | 4 |
+| `attempt_timeout`, `task_fallback_local` | `TIMEOUT`, `RETRY`, `FALLBACK` | coord | 5 |
+| `probe_done` | `PROBE`, `PROBE_ACK` | both | 6 |
+| `verify_started`, `verify_result`, `worker_quarantined` | `VERIFY`, `STRIKE`, `REPAIR` | coord | 10 |
+| `dashboard_started` | `HTTP`, `WS_OPEN`, `WS_CLOSE` | coord | 11 |
+
+## Shutdown
+
+`Coordinator.stop()` stops, in order: beacons, the scheduler (flag + wake-up + cancel), the
+keepalive loops, background sends, the server (every connection aborted explicitly, every
+handler task cancelled and awaited: before Python 3.12 `Server.wait_closed()` does not wait for
+handlers), the local worker (SIGTERM, then SIGKILL after 5 s), and finally the event and security
+logs. Nothing writes after the component it depends on is gone.

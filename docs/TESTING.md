@@ -87,3 +87,54 @@ Run one layer: `python -m pytest -m security`. Run everything except slow layers
   refused, lab-mode gating, CONTROL ignored, unknown task kinds, oversize/rate-limited beacons,
   no listening TCP socket (Linux `/proc`), only its own logs written, root refusal, SIGTERM,
   `--diag` never prints secrets.
+
+## Phase 4
+
+- `tests/test_coordinator_units.py` — policies (`round_robin` rotation and local participation,
+  `local` chunks and capacity), the refusal of policies not built yet, scheduling context helpers,
+  registry transitions, speed EWMA, the scheduler refusing every kind of bad assignment, dispatcher
+  predictions and timeouts, beacon payload/destinations/sender, report on an untouched job, and a
+  300-round start/stop loop of the scheduler (never hangs).
+- `tests/test_coordinator_integration.py` — in-process coordinator with real workers over TLS:
+  `round_robin` with two workers (every output file and event present), `local` policy, synthetic
+  job, a worker lost mid-job (tasks requeued), reconnect keeps the record, `BYE` → LEFT, a second
+  session replaces the first, the local worker restarted after SIGKILL, job timeout and double
+  start, bad results (error status, wrong shape, integrity, JSON for an image) retried, row-stats
+  pixel count checked, self-reported times clamped.
+- `tests/test_coordinator_netlog.py` — the coordinator's console (R6): handshake, STATE, BYE and
+  DISCONNECT lines; AUTH_FAIL/REJECT/REFUSE with ban; per-IP refusal reason; INVALID frames;
+  PING/PONG/RECV only at verbose; quiet prints only warnings; HEARTBEAT summary; TASK_ASSIGN,
+  TASK_RESULT, INTEGRITY_FAIL, LATE, TASK_CANCEL, INVALID, STRIKE; every line ≤ 160 characters
+  with the important fields first; one stuck connection never delays the others' PINGs; RTT on our
+  own clock with fake echoes rejected; beacon first line, 30 s summaries and failure-once; local
+  worker credential only in the environment.
+- `tests/test_e2e_basic.py` (e2e) — three worker processes plus the local worker run the 512×512
+  job with `round_robin` and with `local`; both consoles are parsed and must show the Phase 4 NET
+  lines with non-decreasing timestamps (R6); **R2**: the coordinator binds the machine's LAN
+  address and a worker connects to it (skipped only without a non-loopback IPv4 interface); the
+  real CLI (`--headless --run-job --exit-after-job`, banner, `coordinator-net.log`, `--no-color`);
+  exit status 2 for the default `tesar` policy (not built yet), insecure combinations and config
+  errors; insecure-dev mode on loopback.
+- `tests/test_concurrency.py` (e2e, **R3**) — six worker processes connect at once and all complete
+  tasks; a client stalled mid-frame does not delay the other workers' PONGs (gap < 2 × ping
+  interval) or their results, the event loop never lags > 100 ms, and the stalled client is closed
+  after `idle_read_timeout_s`.
+- `tests/security/test_sec_resource_limits.py` — connection flood, per-IP limit (slots released),
+  slowloris without TLS, silent after TLS (counted), mid-frame stall, oversize frame, invalid
+  message, unexpected-message limit, unsolicited results → disconnect and strike, auth-failure ban
+  and recovery.
+- `tests/security/test_sec_ratelimit.py` — token bucket, failure tracker (window, ban, LRU bound),
+  sliding counter, with a fake clock.
+- `tests/security/test_sec_auth.py` (Phase 4 part) — result from the wrong worker rejected, an
+  enrolled device cannot claim `trusted_local`, the local credential must claim it, the
+  trusted-local rules table, live revocation and secret rotation close sessions, unknown and
+  revoked devices rejected live, a device enrolled after start is accepted at once.
+
+Phase check P4 (gate step 17) runs the real coordinator CLI with two enrolled worker processes on
+the 512×512 image and checks `output_correct` and both consoles' NET lines.
+
+Manual check (Phase 4): enroll `w1` and `w2`, run
+`python -m mdc.coordinator --headless --run-job --wait-workers 2 --set scheduler.policy=round_robin`
+and `python -m mdc.worker --join-file w1.join` / `w2.join` in two more terminals; watch the NET
+lines; the output matches the reference. A third worker with a tampered join file is rejected and
+`~/.mdc/logs/security.jsonl` records `auth_failed`.

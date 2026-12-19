@@ -9,7 +9,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 1 | Taeen | `phase-01-protocol-auth` | done |
 | 2 | Taeen | `phase-02-tasks-dag` | done |
 | 3 | Taeen | `phase-03-worker` | done |
-| 4 | Taeen | `phase-04-coordinator-core` | — |
+| 4 | Taeen | `phase-04-coordinator-core` | done |
 | 5 | Taeen | `phase-05-failure-recovery` | — |
 | 6 | Taeen | `phase-06-netest-chunking` | — |
 | 7 | Taeen | `phase-07-reputation` | — |
@@ -253,3 +253,70 @@ None.
 - Coverage: 97.5%
 - Test functions: 599 (+94 this phase); test cases run: 1363
 <!-- /gate:phase-3 -->
+
+---
+
+## Phase 4 — Coordinator core (first end-to-end milestone)
+
+**Owner:** Taeen · **Branch:** `phase-04-coordinator-core`
+
+### Built
+- `server.py`: TLS server with `ssl_handshake_timeout`; ban, total and per-IP limits right after
+  TLS; CHALLENGE/HELLO/WELCOME with the trusted-local rules; reader loop (PONG, TASK_RESULT, BYE)
+  with an idle timeout; TCP close → DEAD (BYE → LEFT) with in-flight attempts requeued; live
+  revocation; explicit close of every connection at shutdown.
+- `common/ratelimit.py` (token bucket, per-IP failure tracker with bans and an LRU bound, sliding
+  counter); `registry.py` (records per enrolled id, state machine); `failure_detector.py` (PING
+  keepalive pulled forward from Phase 5, HEARTBEAT summaries); `scheduler.py`; `policies/`
+  (`local`, `round_robin`; other names exit 2 until their phase); `dispatcher.py` (attempts,
+  result checks, requeue, cancel, speed EWMA); `assembler.py` (reference in the background,
+  cached in `runs/.cache/`); `metrics.py` (`report.json`); `local_worker.py` (ephemeral
+  credential through `MDC_JOIN_CODE`, restarts); `beacon.py` sender (broadcast, /24 subnet
+  broadcast, multicast TTL 1); `coordinator.py`; `python -m mdc.coordinator` with the R2 flags,
+  banner and exit codes.
+- NET lines (R6): LISTEN, LAN_IP, BEACON (first + 30 s summaries), ACCEPT/REFUSE, HELLO, WELCOME,
+  REJECT, AUTH_FAIL, STATE, TASK_ASSIGN/TASK_RESULT/TASK_CANCEL, INTEGRITY_FAIL, INVALID, LATE,
+  STRIKE, HEARTBEAT, BYE, DISCONNECT, STOP; PING/PONG/RECV at verbose; `coordinator-net.log`.
+- `docs/ARCHITECTURE.md` (components, job flow, event → NET line table, shutdown order); phase
+  check P4 in the gate; `coordinator` test fixture and process-group helpers.
+
+### Tested
+See `docs/TESTING.md` (Phase 4). Manual run on one laptop: coordinator + local worker + two
+enrolled workers on the 512×512 image with `round_robin`: output correct, all three workers
+computed tiles, every expected NET line on both consoles.
+
+### Known issues
+- In-flight attempts are not timed out yet: a worker that keeps its connection but never answers
+  holds its tasks until it disconnects. Timeouts and SUSPECT/DEAD come in Phase 5.
+- No bandwidth probe yet (Phase 6): workers become ACTIVE right after WELCOME and predictions use
+  the default bandwidth without RTT.
+- The dashboard arrives in Phase 11; until then the coordinator always runs headless.
+
+<!-- gate:phase-4 -->
+#### Gate run — Phase 4
+
+**PHASE 4 GATE: PASS** — 2026-12-19T20:18:58+00:00 — branch `phase-04-coordinator-core` — Python 3.12.15
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 0.6s | Python 3.12.15; tools ok; branch phase-04-coordinator-core |
+| 2 compile | PASS | 0.1s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.0s | formatted |
+| 4 lint | PASS | 0.0s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 0.1s | mypy clean |
+| 6 sast | PASS | 0.6s | no medium/high findings |
+| 7 forbidden | PASS | 0.2s | clean; 1 reviewed exemption(s) |
+| 8 isolation | PASS | 0.1s | worker side = stdlib + numpy |
+| 9 requirements | PASS | 0.3s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 4.0s | no known vulnerabilities |
+| 11 unit+prop+integ | PASS | 111.3s | coverage 94.9% (threshold 80%) |
+| 12 security | PASS | 22.8s | security suite green |
+| 13 e2e | PASS | 8.6s | e2e green x1 |
+| 14 perf/soak | SKIP | 0.0s | perf from Phase 9, soak at Phase 14 |
+| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 100%, protocol.py 100%, ratelimit.py 100%, tls.py 100%, validation.py 100%, enrollment.py 99% |
+| 16 skip-guard | PASS | 0.1s | 1465 test cases, 0 skipped (all known); 685 test functions, +86 this phase (min 60) |
+| 17 phase-checks | PASS | 2.9s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH / P3: worker --diag ok, no secret in output / P4: 512x512 round_robin, 2 workers: output_correct, 20 attempts ok; coordinator + worker NET lines present |
+
+- Coverage: 94.9%
+- Test functions: 685 (+86 this phase); test cases run: 1465
+<!-- /gate:phase-4 -->
