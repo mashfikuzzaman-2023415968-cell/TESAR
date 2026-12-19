@@ -213,14 +213,20 @@ Both programs print one timestamped NET line per network event (format and catal
 `--net-log verbose`. Field names are never secret-like (they would be masked as `***`), so checks
 are reported as `verified=ok`. A successful and a failed handshake look like this:
 
-Coordinator:
+Coordinator (`HELLO` arrives before authentication, so its peer is still `ip:port`: an
+unverified name is never shown; from `WELCOME` on the peer is `name@ip`):
 ```
-2026-12-19 14:03:22.399  NET  coord         ↔  192.168.0.23:51544     ACCEPT        conns=2/64 per_ip=1/8
-2026-12-19 14:03:22.412  NET  coord         ←  phone-a@192.168.0.23:51544  HELLO         slots=1 class=phone battery=87%
-2026-12-19 14:03:22.425  NET  coord         →  phone-a@192.168.0.23:51544  WELCOME       session=s_9f2c verified=ok rtt=12ms
-2026-12-19 14:03:22.438  NET  coord         ←  192.168.0.31:40112     AUTH_FAIL     worker=w_77 reason=auth
+2026-12-19 14:03:22.399  NET  coord         ↔  192.168.0.23:51544     ACCEPT        conns=2/64 per_ip=1/8 tls=on
+2026-12-19 14:03:22.412  NET  coord         ←  192.168.0.23:51544     HELLO         slots=1 cls=phone bench=3.1ms/u battery=87% trusted_local=false
+2026-12-19 14:03:22.413  NET  coord         ↔  phone-a@192.168.0.23   STATE         CONNECTING→PROBING reason=authenticated
+2026-12-19 14:03:22.425  NET  coord         →  phone-a@192.168.0.23   WELCOME       session=s_9f2c… verified=ok rtt=12ms slots=1 trusted=false
+2026-12-19 14:03:22.438  NET  coord         ·  192.168.0.31:40112     AUTH_FAIL     bad MAC reason=auth fails=1
 2026-12-19 14:03:22.451  NET  coord         →  192.168.0.31:40112     REJECT        reason=auth
+2026-12-19 14:03:25.902  NET  coord         →  phone-a@192.168.0.23   TASK_ASSIGN   attempt=att_71c03e9a tiles=1 bytes=12.4KB timeout=3.0s
+2026-12-19 14:03:27.330  NET  coord         ←  phone-a@192.168.0.23   TASK_RESULT   attempt=att_71c03e9a status=ok bytes=5.9KB total=1428ms compute=1210ms
 ```
+The coordinator shows attempt ids as their first 12 characters, a prefix of the full id the
+worker prints and `events.jsonl` records.
 
 Worker:
 ```
@@ -231,8 +237,10 @@ Worker:
 2026-12-19 14:03:22.516  NET  worker:phone-a  ↔  192.168.0.99:50010     PIN_FAIL      expected=sha256:3fa1.. got=sha256:09bc..
 ```
 
-`ACCEPT`, `HELLO`, `WELCOME`, `AUTH_FAIL` and `REJECT` on the coordinator start in Phase 4,
-and the worker lines in Phase 3. Phase 1 adds only the coordinator's local `LAN_IP` line:
+The worker lines start in Phase 3 and the coordinator's in Phase 4 (plus `LISTEN`, `BEACON`,
+`REFUSE`, `TASK_CANCEL`, `INTEGRITY_FAIL`, `INVALID`, `LATE`, `STRIKE`, `HEARTBEAT`, `BYE`,
+`DISCONNECT`, `STOP`; `PING`/`PONG`/`RECV` at verbose). Phase 1 added the coordinator's local
+`LAN_IP` line:
 ```
 2026-12-19 14:03:20.001  NET  coord         ·  192.168.0.10           LAN_IP        method=route
 ```

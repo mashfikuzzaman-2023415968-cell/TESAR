@@ -12,6 +12,10 @@ coordinator fixtures as their components appear):
 * ``worker_proc(join_file, *flags)`` — start ``python -m mdc.worker`` as a
   subprocess (own process group, output captured to a log file); every
   process is killed at teardown, even if the test failed.
+* ``coordinator(*overrides, local_worker=False, netlog=None)`` — an in-process
+  coordinator on an ephemeral loopback port sharing ``tmp_state_dir`` (so
+  ``enrolled`` devices and ``tls_cert`` are its own), policy ``round_robin``,
+  no beacons; always stopped at teardown.
 * ``free_port``      — a TCP port that was free a moment ago.
 * ``lan_ip``         — this machine's non-loopback IPv4 address, or ``None``.
 * an autouse guard that fails any test during which asyncio reported a
@@ -33,15 +37,18 @@ import signal
 import socket
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
+from mdc.common.config import load_config
 from mdc.common.credentials import write_join_file
+from mdc.common.netlog import NetLog
 from mdc.common.statedir import ensure_private_dir
 from mdc.coordinator.certs import CertInfo, generate_certificate
+from mdc.coordinator.coordinator import Coordinator
 from mdc.coordinator.enrollment import DeviceRegistry
 from mdc.coordinator.security_log import SecurityLog
 from tests.helpers.procs import child_env
@@ -163,6 +170,48 @@ def worker_proc(tmp_path: Path) -> Iterator[Callable[..., WorkerProcess]]:
     finally:
         for handle in started:
             handle.kill()
+
+
+@pytest.fixture
+async def coordinator(
+    tmp_path: Path, tmp_state_dir: Path, tls_cert: CertInfo
+) -> AsyncIterator[Callable[..., Awaitable[Coordinator]]]:
+    """Factory: ``c = await coordinator("scheduler.policy=local", local_worker=True)``."""
+    started: list[Coordinator] = []
+
+    async def start(
+        *overrides: str,
+        local_worker: bool = False,
+        revocation_check_s: float = 0.2,
+        netlog: NetLog | None = None,
+    ) -> Coordinator:
+        cfg = load_config(
+            overrides=[
+                f"security.state_dir={tmp_state_dir}",
+                "network.tcp_port=0",
+                "network.coordinator_bind=127.0.0.1",
+                "network.beacon_modes=[]",
+                f"workers.local_worker={'true' if local_worker else 'false'}",
+                "scheduler.policy=round_robin",
+                *overrides,
+            ]
+        )
+        instance = Coordinator(
+            cfg,
+            output_dir=tmp_path / f"out{len(started)}",
+            cache_dir=tmp_path / "cache",
+            revocation_check_s=revocation_check_s,
+            netlog=netlog,
+        )
+        await instance.start()
+        started.append(instance)
+        return instance
+
+    try:
+        yield start
+    finally:
+        for instance in started:
+            await instance.stop()
 
 
 @pytest.fixture
