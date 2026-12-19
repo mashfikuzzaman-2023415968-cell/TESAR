@@ -10,8 +10,10 @@ Per connection::
            rules -> WELCOME
          any failure: REJECT{reason}, close, count a failure for the IP
          (limit failures in a window -> temporary ban)               [S.6.3]
-      -> PROBING -> ACTIVE at once (the bandwidth PROBE arrives in Phase 6)
-      -> reader loop: PONG / TASK_RESULT / BYE, with an idle timeout;
+      -> PROBING: 256 KiB random PROBE sent in a background task; ACTIVE when
+         the matching PROBE_ACK arrives (bandwidth sample) or after
+         PROBE_TIMEOUT_S (the failure detector; default bandwidth)  [6.4 step 6]
+      -> reader loop: PONG / PROBE_ACK / TASK_RESULT / BYE, with an idle timeout;
          >10 unexpected messages or any invalid frame -> close
       -> on close: worker DEAD (or LEFT after BYE), in-flight attempts lost
 
@@ -27,10 +29,16 @@ are closed immediately (``device_revoked_session_closed``).
 Shutdown closes every connection explicitly: before Python 3.12,
 ``Server.wait_closed()`` does not wait for connection handlers.
 
+Timing (spec 4.1 item 4): the handshake (CHALLENGE sent → HELLO received)
+gives the worker's first RTT sample; PONGs give the rest. The probe is timed
+from our own record of its send time; the echoed ``t_c`` and ``probe_id`` must
+match exactly, otherwise there is no bandwidth sample.
+
 Console (R6): ``LISTEN``/``STOP``, ``ACCEPT``/``REFUSE`` (with connection
 counts and the reason), ``HELLO``, ``WELCOME``, ``REJECT``, ``AUTH_FAIL``,
-``BYE``, ``DISCONNECT`` (session duration and reason), ``INVALID``, and at
-verbose level every received frame (``RECV``) and ``PONG``.
+``PROBE``/``PROBE_ACK`` (with the measured bandwidth), ``BYE``,
+``DISCONNECT`` (session duration and reason), ``INVALID``, and at verbose
+level every received frame (``RECV``) and ``PONG``.
 """
 
 from __future__ import annotations
@@ -40,6 +48,7 @@ import contextlib
 import hmac
 import ipaddress
 import logging
+import os
 import ssl
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -62,7 +71,8 @@ from mdc.common.validation import (
 )
 from mdc.coordinator.dispatcher import Dispatcher
 from mdc.coordinator.enrollment import DeviceRegistry, LookupStatus
-from mdc.coordinator.failure_detector import FailureDetector
+from mdc.coordinator.estimators import Estimators
+from mdc.coordinator.failure_detector import ECHO_TOLERANCE_S, FailureDetector
 from mdc.coordinator.job_builder import task_limits
 from mdc.coordinator.local_worker import LOCAL_NAME, LocalCredential
 from mdc.coordinator.registry import Registry, WorkerRecord, WorkerState
@@ -166,6 +176,7 @@ class ServerContext:
     security_log: SecurityLog
     on_change: Callable[[], None]
     netlog: NetLog | None = None
+    estimators: Estimators | None = None
 
 
 class Server:
@@ -189,6 +200,10 @@ class Server:
         self.security_log = ctx.security_log
         self.on_change = ctx.on_change
         self.netlog = ctx.netlog
+        self.estimators = (
+            ctx.estimators if ctx.estimators is not None else Estimators.from_config(config)
+        )
+        self.netest = self.estimators.netest
         self.revocation_check_s = revocation_check_s
         sec = config.security
         self.failures = FailureTracker(sec.auth_fail_limit, sec.auth_fail_window_s, sec.auth_ban_s)
@@ -200,6 +215,7 @@ class Server:
         self._handlers: set[asyncio.Task[Any]] = set()
         self._writers: set[asyncio.StreamWriter] = set()
         self._watcher: asyncio.Task[None] | None = None
+        self._aux_tasks: set[asyncio.Task[None]] = set()  # background probe sends
 
     # ------------------------------------------------------------ lifecycle
 
@@ -239,9 +255,9 @@ class Server:
         for writer in list(self._writers):
             with contextlib.suppress(Exception):
                 writer.transport.abort()
-        for task in list(self._handlers):
+        for task in [*self._handlers, *self._aux_tasks]:
             task.cancel()
-        for task in list(self._handlers):
+        for task in [*self._handlers, *self._aux_tasks]:
             with contextlib.suppress(BaseException):
                 await task
         if self._server is not None:
@@ -310,6 +326,7 @@ class Server:
             except (P.WireError, OSError, ssl.SSLError) as exc:
                 self._auth_failure(conn, None, f"handshake {type(exc).__name__}")
                 return
+            self._start_probe(conn)
             await self._serve(conn)
         except Exception:
             log.exception("connection handler failed (peer %s)", ip)
@@ -447,6 +464,7 @@ class Server:
         conn.session_id = new_id("s")
         conn.name = name
         record = self._register(conn, h, name)
+        self.netest.on_rtt(worker_id, handshake_rtt)
         await conn.send(
             P.make_message(
                 P.WELCOME,
@@ -481,8 +499,6 @@ class Server:
         if not uses_local:
             with contextlib.suppress(Exception):
                 self.devices.mark_seen(worker_id)
-        if record.state is WorkerState.PROBING:  # no bandwidth probe until Phase 6
-            self.registry.set_state(record, WorkerState.ACTIVE, "probe skipped")
         self.on_change()
 
     def _credential(self, worker_id: str) -> tuple[bytes, str, bool]:
@@ -542,6 +558,8 @@ class Server:
         """Route one validated message; returns a close reason to end the session."""
         if msg.type == P.PONG:
             rtt = self.detector.on_pong(conn.worker_id, msg.header)
+            if rtt is not None:
+                self.netest.on_rtt(conn.worker_id, rtt)
             if self.netlog is not None:
                 self.netlog.received(
                     conn.peer,
@@ -551,6 +569,8 @@ class Server:
                 )
         elif msg.type == P.TASK_RESULT:
             self.dispatcher.on_result(conn, msg)
+        elif msg.type == P.PROBE_ACK:
+            self._on_probe_ack(conn, msg.header)
         elif msg.type == P.BYE:
             conn.left = True
             if self.netlog is not None:
@@ -570,7 +590,11 @@ class Server:
                 except TimeoutError:
                     reason = "idle timeout"
                     return
-                if self.netlog is not None and msg.type not in (P.PONG, P.TASK_RESULT):
+                if self.netlog is not None and msg.type not in (
+                    P.PONG,
+                    P.TASK_RESULT,
+                    P.PROBE_ACK,
+                ):
                     self.netlog.received(
                         conn.peer, "RECV", msg=msg.type, payload=format_bytes(len(msg.payload))
                     )
@@ -606,6 +630,79 @@ class Server:
         finally:
             conn.close()
             self._session_ended(conn, reason)
+
+    # --------------------------------------------------------------- probe
+
+    def _start_probe(self, conn: Connection) -> None:
+        """Send the bandwidth PROBE in the background (spec 6.4 step 6).
+
+        A task, so the reader loop runs meanwhile: a big probe on a slow link
+        must neither count against the handshake timeout nor starve PONGs.
+        """
+        record = self.registry.get(conn.worker_id)
+        if record is None or record.state is not WorkerState.PROBING:
+            return
+        size = self.cfg.netest.probe_bytes
+        record.probe_id = new_id("p")
+        record.probe_sent_t = monotonic()
+        msg = P.make_message(
+            P.PROBE,
+            os.urandom(size),  # random: compression cannot shrink it
+            probe_id=record.probe_id,
+            t_c=record.probe_sent_t,
+        )
+        if self.netlog is not None:
+            self.netlog.sent(conn.peer, "PROBE", bytes=format_bytes(size))
+        task = asyncio.create_task(self._send_quietly(conn, msg))
+        self._aux_tasks.add(task)
+        task.add_done_callback(self._aux_tasks.discard)
+
+    @staticmethod
+    async def _send_quietly(conn: Connection, msg: P.Message) -> None:
+        with contextlib.suppress(OSError, ssl.SSLError, P.WireError, ConnectionError):
+            await conn.send(msg)
+
+    def _on_probe_ack(self, conn: Connection, header: dict[str, Any]) -> None:
+        """Bandwidth sample from the probe; PROBING -> ACTIVE."""
+        record = self.registry.get(conn.worker_id)
+        if record is None or record.probe_id is None or record.probe_sent_t is None:
+            return  # no probe in flight (late ACK after the timeout): ignore
+        if not hmac.compare_digest(str(header["probe_id"]).encode(), record.probe_id.encode()):
+            return  # not our current probe
+        # Timed from *our* send time; the echo must match exactly or there is no sample.
+        elapsed = monotonic() - record.probe_sent_t
+        size = self.cfg.netest.probe_bytes
+        sample = None
+        echo_ok = abs(float(header["t_c"]) - record.probe_sent_t) <= ECHO_TOLERANCE_S
+        if echo_ok and header["received_bytes"] == size:
+            sample = self.netest.on_probe_ack(conn.worker_id, size, elapsed)
+        if self.netlog is not None:
+            self.netlog.received(
+                conn.peer,
+                "PROBE_ACK",
+                bytes=format_bytes(int(header["received_bytes"])),
+                elapsed=format_ms(elapsed),
+                bw=f"{format_bytes(sample)}/s" if sample is not None else "rejected",
+            )
+        self.finish_probe(record, sample, timed_out=False)
+
+    def finish_probe(self, record: WorkerRecord, sample: float | None, timed_out: bool) -> None:
+        """End the PROBING phase: the worker becomes ACTIVE (eligible for tasks)."""
+        record.probe_id = None
+        if record.state is not WorkerState.PROBING:
+            return
+        self.registry.set_state(
+            record, WorkerState.ACTIVE, "probe timeout" if timed_out else "probe done"
+        )
+        self.events.emit(
+            "probe_done",
+            worker_id=record.worker_id,
+            bw_bytes_per_s=round(self.netest.bw(record.worker_id), 1),
+            rtt_s=round(self.netest.rtt(record.worker_id), 5),
+            sample_bytes_per_s=None if sample is None else round(sample, 1),
+            timed_out=timed_out,
+        )
+        self.on_change()
 
     def _unexpected(self, conn: Connection, msg_type: str) -> None:
         conn.unexpected += 1
