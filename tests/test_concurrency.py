@@ -141,3 +141,16 @@ async def test_stalled_client_does_not_block_others(
     assert report["output_correct"] is True
     # (c) the event loop never blocked.
     assert monitor.max_lag < MAX_LOOP_LAG_S, monitor.max_lag
+
+
+def test_production_code_never_uses_wait_for() -> None:
+    """Spec Sections 12/15: ``asyncio.wait_for`` can swallow a cancellation on
+    Python 3.11 (CPython gh-86296); production code uses ``asyncio.timeout`` or
+    ``wait_event``."""
+    offenders = [
+        f"{path.relative_to(REPO)}:{n}"
+        for path in sorted((REPO / "mdc").rglob("*.py"))
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "wait_for(" in line and not line.lstrip().startswith(("#", "Use this"))
+    ]
+    assert offenders == []
