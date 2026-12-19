@@ -222,6 +222,21 @@ join code would make the phone unable to connect. `network.advertise_host` or `-
   file in a 0700 directory and passes `--join-file`; it strips `MDC_JOIN_CODE` from the children's
   environment.
 
+## Phase 6 controls (in place): estimates a worker cannot fake
+
+* **The coordinator owns every clock** (spec 4.1 item 4). RTT comes from our own send time of
+  each PING `seq` (bounded history of 64) and of the CHALLENGE; the probe from our own send
+  time. Echoed `t_c` and `probe_id` must match exactly, otherwise there is no sample (a PONG
+  still counts for liveness). A worker therefore cannot look closer or faster to attract work.
+* **The probe is incompressible** (`os.urandom`), and an ACK must report exactly the bytes sent;
+  ACKs of an old or foreign probe are ignored.
+* **Hostile numbers never reach the estimates:** non-finite or negative samples are dropped,
+  RTT above 600 s is rejected, bandwidth is clamped to `[min_bw, 1e9]`, compression ratios to
+  ≤ 2, and noisy passive samples (< 5 ms or < 16 KiB) are ignored. Self-reported
+  `compute_ms`/`queue_ms` were already clamped to the measured round trip (Phase 4).
+* **The probe runs in a background task**, so a peer that reads slowly cannot hold the
+  handshake or delay PONG handling; the probe ends after 3 s regardless.
+
 ## Controls still to come (spec S.12)
 
 | Phase | Controls | Tests |

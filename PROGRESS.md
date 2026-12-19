@@ -11,7 +11,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 3 | Taeen | `phase-03-worker` | done |
 | 4 | Taeen | `phase-04-coordinator-core` | done |
 | 5 | Taeen | `phase-05-failure-recovery` | done |
-| 6 | Taeen | `phase-06-netest-chunking` | — |
+| 6 | Taeen | `phase-06-netest-chunking` | done |
 | 7 | Taeen | `phase-07-reputation` | — |
 | 8 | Sara | `phase-08-energy` | — |
 | 9 | Sara | `phase-09-tesar-policies` | — |
@@ -417,3 +417,81 @@ reconnected with a new session after SIGCONT and became ACTIVE again.
 - Coverage: 94.9%
 - Test functions: 740 (+55 this phase); test cases run: 1532
 <!-- /gate:phase-5 -->
+
+---
+
+## Phase 6 — Network estimation and adaptive chunking (new feature A)
+
+**Owner:** Taeen · **Branch:** `phase-06-netest-chunking`
+
+### Built
+- `netestimator.py`: per worker, RTT as an EWMA plus the minimum (first sample from the
+  handshake, then every PONG); bandwidth as one EWMA of the join probe
+  (`probe_bytes / max(1 ms, elapsed - rtt_min)`) and passive samples from every timely result
+  (`(bytes_in + bytes_out) / max(1 ms, total - compute - queue - rtt)`, ignored under 5 ms or
+  16 KiB, clamped); compression ratio per task kind and direction; snapshot.
+- Probe (spec 6.4 step 6): 256 KiB of `os.urandom` sent in a background task after WELCOME;
+  the worker stays PROBING until the matching ACK (echo checked, size checked) or 3 s
+  (`probe_done.timed_out`); `PROBE`/`PROBE_ACK` NET lines with the measured bandwidth.
+- `estimators.py`: one `Estimators` (network, reputation counters) shared by server,
+  dispatcher, scheduler, failure detector and report.
+- Predictions everywhere: `queue_wait + rtt + wire_bytes / bw + compute`, with the exact chunk
+  geometry (one shared halo) times the observed compression ratio; also for `round_robin`,
+  `local` and the fallback, so timeouts include queueing and transfer. `attempt_sent` records
+  `est_rtt_s` and `est_bw_bytes_per_s`.
+- `chunking.py`: `choose_chunk_tiles` (time target `target_task_s`, loss tolerance under λ,
+  min/max, then the row boundary); λ is the configured default until Phase 7 estimates it.
+- `fastest` policy (pulled forward from Phase 9): a chunk sized per worker, compared by
+  predicted time per tile, queue load added after each decision.
+- HEARTBEAT shows the estimator's RTT (`est`) and bandwidth (`bw`); `report.json` adds
+  `adaptive_chunking` and per worker `avg_rtt_ms`, `bw_kbps`; `snapshot.json` adds each worker's
+  network estimates. Phase check P6 in the gate.
+
+### Tested
+See `docs/TESTING.md` (Phase 6). Manual run on one laptop: the coordinator CLI with
+`scheduler.policy=fastest` and `local_cluster.py configs/cluster_profiles/hetero5.yaml` on the
+default 2048×2048 image: output correct; the probe measured 5.8 MB/s for `slow-phone`
+(2 Mbit/s shaping, see the limitation below) and 10.7 MB/s for `mid-phone` against 130–180 MB/s
+for the unshaped workers; `slow-phone` received the fewest tiles (16 of 256) and its measured
+speed was the slowest. On this fast machine the default image's tiles are so cheap that every
+worker earned the maximum chunk of 8; the calibrated e2e test is what shows chunk sizes
+differing per worker.
+
+### Known issues
+- App-level shaping slows only the worker's sends, so the estimates of an emulated slow link are
+  too high (the ordering is right); real radio links are slow both ways. The probe measures
+  mainly the coordinator → worker direction (the ACK is tiny).
+- The RTT of shaped workers stays near the real loopback RTT: shaping applies to results and
+  probe ACKs, not to PONGs (so liveness is never affected), so `--net-delay-ms` shows up in
+  bandwidth, not ping RTT.
+- λ is the same default for every worker until Phase 7, so the loss term of chunking does not
+  yet distinguish flaky devices.
+
+<!-- gate:phase-6 -->
+#### Gate run — Phase 6
+
+**PHASE 6 GATE: PASS** — 2026-12-19T21:29:53+00:00 — branch `phase-06-netest-chunking` — Python 3.12.15
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 0.6s | Python 3.12.15; tools ok; branch phase-06-netest-chunking |
+| 2 compile | PASS | 0.0s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.0s | formatted |
+| 4 lint | PASS | 0.0s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 0.1s | mypy clean |
+| 6 sast | PASS | 0.7s | no medium/high findings |
+| 7 forbidden | PASS | 0.2s | clean; 1 reviewed exemption(s) |
+| 8 isolation | PASS | 0.1s | worker side = stdlib + numpy |
+| 9 requirements | PASS | 0.3s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 0.3s | no known vulnerabilities |
+| 11 unit+prop+integ | PASS | 127.3s | coverage 95.1% (threshold 80%) |
+| 12 security | PASS | 23.2s | security suite green |
+| 13 e2e | PASS | 76.4s | e2e green x1 |
+| 14 perf/soak | SKIP | 0.0s | perf from Phase 9, soak at Phase 14 |
+| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 100%, protocol.py 100%, ratelimit.py 100%, tls.py 100%, validation.py 100%, enrollment.py 100% |
+| 16 skip-guard | PASS | 0.1s | 1574 test cases, 0 skipped (all known); 772 test functions, +32 this phase (min 22) |
+| 17 phase-checks | PASS | 22.7s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH / P3: worker --diag ok, no secret in output / P4: 512x512 round_robin, 2 workers: output_correct, 20 attempts ok; coordinator + worker NET lines present / P5: kill (chaos.py) + drop workers: output_correct, 72 tasks done once each, 2 lost / 28 timed out recovered / P6: hetero5 + fastest: output_correct, 6 probed, 16 attempts with estimates, tile chunk sizes [8] |
+
+- Coverage: 95.1%
+- Test functions: 772 (+32 this phase); test cases run: 1574
+<!-- /gate:phase-6 -->
