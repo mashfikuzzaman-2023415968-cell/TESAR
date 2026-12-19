@@ -21,8 +21,9 @@ severity for SUSPECT, DEAD and QUARANTINED).
 
 Fields beyond spec 7.1 (``speed``, ``tiles_done``, ``attempts_sent``,
 ``chunk_tiles_sent``, ``peer_ip``) are listed in DECISIONS.md; later phases add
-theirs (error backoff in Phase 5, probe bookkeeping in Phase 6, battery at job
-start in Phase 8).
+theirs (probe bookkeeping in Phase 6, battery at job start in Phase 8).
+Phase 5 added ``error_streak``/``cooldown_until`` (error backoff) and
+``reported_active``/``reported_queued`` (queue info from PONGs).
 """
 
 from __future__ import annotations
@@ -39,6 +40,9 @@ from mdc.common.timeutil import monotonic
 from mdc.coordinator.job import Attempt
 
 SPEED_EWMA_ALPHA = 0.3  # spec 8.6
+BASE_ERROR_COOLDOWN_S = 0.25
+MAX_ERROR_COOLDOWN_S = 10.0
+MAX_COOLDOWN_EXPONENT = 16  # 0.25 * 2**16 is far above the cap; keeps the float small
 
 
 class WorkerState(enum.Enum):
@@ -103,6 +107,10 @@ class WorkerRecord:
     attempts_sent: int = 0
     chunk_tiles_sent: int = 0
     peer_ip: str = ""  # address of the current session (console lines, dashboard)
+    reported_active: int = 0  # from the last PONG: tasks running on the worker
+    reported_queued: int = 0  # ... and waiting there
+    error_streak: int = 0  # consecutive error results (Phase 5 error backoff)
+    cooldown_until: float = 0.0  # not scheduled before this time (monotonic)
 
     def ms_per_unit(self, kind: str) -> float:
         """Measured ms per work unit for ``kind``, else the benchmark value."""
@@ -118,6 +126,24 @@ class WorkerRecord:
     def peer(self) -> str:
         """``name@ip`` for console lines (``name`` before the address is known)."""
         return format_peer(self.peer_ip, None, self.name) if self.peer_ip else self.name
+
+    def note_error(self, now: float) -> float:
+        """An error result: back off exponentially (0.25 s, 0.5 s, ... up to 10 s).
+
+        Without this, a worker that keeps refusing (``battery_low``, ``busy``) would
+        be sent a new task the instant each refusal arrives: a hot loop of
+        thousands of attempts per minute. Returns the cooldown length.
+        """
+        self.error_streak += 1
+        exponent = min(self.error_streak - 1, MAX_COOLDOWN_EXPONENT)
+        delay = min(MAX_ERROR_COOLDOWN_S, BASE_ERROR_COOLDOWN_S * float(2**exponent))
+        self.cooldown_until = now + delay
+        return delay
+
+    def note_success(self) -> None:
+        """An accepted result ends any error backoff."""
+        self.error_streak = 0
+        self.cooldown_until = 0.0
 
     @property
     def connected(self) -> bool:

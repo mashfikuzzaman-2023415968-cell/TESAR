@@ -17,9 +17,12 @@ anything is accepted:
 * attempt sent to another session → ``result_from_wrong_worker``, rejected,
   counted as a failure of the sender (S.8 item 2: a worker cannot submit
   results for someone else's work);
-* attempt no longer in flight → ``late``: logged and ignored (Phase 5 accepts
-  some late results);
-* ``status: error`` → attempt ``error``, tasks back to READY;
+* attempt no longer in flight → *late* (Phase 5 item 5): a result for an
+  attempt that **timed out or was lost** is still accepted if it is ``ok`` and
+  one of its tasks has no result yet (attempt ``late_accepted``, other copies
+  cancelled); anything else is logged as ``LATE ignored`` and changes nothing;
+* ``status: error`` → attempt ``error``, tasks back to READY, and the worker
+  backs off (0.25 s, 0.5 s, ... up to 10 s, ``WorkerRecord.note_error``);
 * payload fails its SHA-256 → *transmission* error (not dishonesty):
   ``error``, rescheduled, ``INTEGRITY_FAIL`` on the console;
 * wrong output shape / malformed JSON result → ``rejected``, security-logged;
@@ -34,8 +37,18 @@ cancelled, and the scheduler is woken up.
 Worker-reported ``compute_ms``/``queue_ms`` are clamped to what the
 coordinator measured itself (S.6.8).
 
+Timeouts (Phase 5 item 2): :meth:`Dispatcher.sweep_timeouts` (called by the
+failure detector's check loop) ends every attempt older than its
+``timeout_s``: status ``timeout``, ``timed_out`` set, ``TASK_CANCEL`` sent, the
+tasks requeued unless another copy is still in flight.
+
+Every outcome is counted in :class:`~mdc.coordinator.reputation.Reputation`
+(successes and failures by kind; Phase 7 turns the counts into ``rep``/``λ``).
+
 Console (R6): every ``TASK_ASSIGN``, ``TASK_RESULT`` and ``TASK_CANCEL`` is a
-NET line, as are ``INTEGRITY_FAIL``, ``INVALID`` and ``LATE``. Attempt ids are
+NET line, as are ``INTEGRITY_FAIL``, ``INVALID``, ``TIMEOUT``, ``RETRY``,
+and ``LATE`` (an error backoff is the ``worker_cooldown`` event; the
+``TASK_RESULT status=error`` line before it is what the console shows). Attempt ids are
 shown as their first 12 characters (``att_`` + 8 hex digits): a prefix of the
 full id in ``events.jsonl`` and on the worker's console, short enough that the
 line's other fields fit in the 160-character limit (see DECISIONS.md).
@@ -61,14 +74,16 @@ from mdc.common.ratelimit import SlidingCounter
 from mdc.common.timeutil import monotonic
 from mdc.common.validation import ValidationError, clamp_durations, validate_json_result
 from mdc.coordinator.job import Attempt, Job
-from mdc.coordinator.policies.base import Assignment, predict_seconds
+from mdc.coordinator.policies.base import Assignment, chunk_compute_s
 from mdc.coordinator.registry import Registry, WorkerRecord
+from mdc.coordinator.reputation import Reputation
 from mdc.coordinator.security_log import SecurityLog
 
 log = logging.getLogger(__name__)
 
 UNSOLICITED_PER_MINUTE = 3
 SHOWN_ID_CHARS = 12
+PRE_NETEST_ALLOWANCE_S = 0.5  # network time until Phase 6 measures it (spec Phase 5 item 2)
 
 
 def shown_id(attempt_id: str) -> str:
@@ -119,6 +134,7 @@ class Dispatcher:
         channel_for: Callable[[str], Channel | None],
         on_progress: Callable[[], None],
         netlog: NetLog | None = None,
+        reputation: Reputation | None = None,
     ) -> None:
         self.cfg = config
         self.registry = registry
@@ -127,6 +143,7 @@ class Dispatcher:
         self.channel_for = channel_for
         self.on_progress = on_progress
         self.netlog = netlog
+        self.reputation = reputation if reputation is not None else Reputation()
         self.job: Job | None = None
         self.traffic = TrafficCounters()
         self._attempt_session: dict[str, str] = {}
@@ -152,19 +169,17 @@ class Dispatcher:
         return remaining / max(1, record.slots)
 
     def predict_s(self, task_ids: list[str] | tuple[str, ...], record: WorkerRecord) -> float:
-        """``queue_wait + transfer + compute`` for assignments without a prediction.
+        """``queue_wait + compute + 0.5 s`` for assignments without a prediction.
 
-        No RTT and the default bandwidth until the network estimator (Phase 6).
+        Spec Phase 5 item 2: until the network estimator exists (Phase 6) the
+        network part of the prediction is a flat 0.5 s allowance.
         """
         if self.job is None:
             return 0.0
-        return predict_seconds(
-            self.job,
-            task_ids,
-            record.ms_per_unit,
-            0.0,
-            self.cfg.netest.default_bw_bytes_per_s,
-            self.queue_wait_s(record),
+        return (
+            self.queue_wait_s(record)
+            + chunk_compute_s(self.job, task_ids, record.ms_per_unit)
+            + PRE_NETEST_ALLOWANCE_S
         )
 
     def timeout_s(self, predicted_s: float) -> float:
@@ -270,12 +285,6 @@ class Dispatcher:
             record.inflight.pop(attempt.attempt_id, None)
         return record
 
-    def _requeue(self, attempt: Attempt) -> None:
-        if self.job is None:
-            return
-        for tid in attempt.task_ids:
-            self.job.requeue(tid)
-
     def mark_lost(self, attempt: Attempt, reason: str) -> None:
         """The worker went away (or the send failed): requeue the attempt's tasks."""
         if attempt.status != "inflight":
@@ -283,13 +292,14 @@ class Dispatcher:
         record = self._finish(attempt, "lost")
         if record is not None:
             record.failed += 1
+        self.reputation.record_failure(attempt.worker_id, "disconnect")
         self.events.emit(
             "attempt_lost",
             attempt_id=attempt.attempt_id,
             worker_id=attempt.worker_id,
             reason=reason,
         )
-        self._requeue(attempt)
+        self._requeue_and_announce(attempt)
 
     def on_disconnect(self, record: WorkerRecord, reason: str) -> int:
         """Mark every in-flight attempt of ``record`` lost; return how many."""
@@ -299,6 +309,68 @@ class Dispatcher:
         if attempts:
             self.on_progress()
         return len(attempts)
+
+    def _requeue_and_announce(self, attempt: Attempt) -> None:
+        """Requeue a failed attempt's tasks; a RETRY line for each one that is runnable again."""
+        job = self.job
+        if job is None:
+            return
+        for tid in attempt.task_ids:
+            if job.requeue(tid) and self.netlog is not None:
+                self.netlog.local(
+                    self._peer(attempt.worker_id),
+                    "RETRY",
+                    f"{tid} back in the queue",
+                    attempt=len(job.tasks[tid].attempts) + 1,
+                    after=attempt.status,
+                )
+
+    def sweep_timeouts(self, now: float | None = None) -> int:
+        """Time out every in-flight attempt older than its ``timeout_s``; return how many.
+
+        The tasks are requeued only if no other copy of them is still in flight
+        (``Job.requeue`` checks that). The attempt stays known: a result that
+        arrives later may still be accepted (see :meth:`on_result`).
+        """
+        job = self.job
+        if job is None:
+            return 0
+        now = monotonic() if now is None else now
+        expired = [
+            a
+            for a in job.attempts.values()
+            if a.status == "inflight" and a.sent_t is not None and now - a.sent_t > a.timeout_s
+        ]
+        for attempt in expired:
+            record = self._finish(attempt, "timeout")
+            attempt.timed_out = True
+            if record is not None:
+                record.failed += 1
+            self.reputation.record_failure(attempt.worker_id, "timeout")
+            waited = now - (attempt.sent_t or now)
+            self.events.emit(
+                "attempt_timeout",
+                attempt_id=attempt.attempt_id,
+                worker_id=attempt.worker_id,
+                task_ids=attempt.task_ids,
+                timeout_s=round(attempt.timeout_s, 4),
+                waited_s=round(waited, 4),
+            )
+            if self.netlog is not None:
+                self.netlog.local(
+                    self._peer(attempt.worker_id),
+                    "TIMEOUT",
+                    "no result in time",
+                    sev=WARN,
+                    attempt=shown_id(attempt.attempt_id),
+                    waited=format_ms(waited),
+                    limit=f"{attempt.timeout_s:.1f}s",
+                )
+            self._send_cancel(attempt, "timeout")
+            self._requeue_and_announce(attempt)
+        if expired:
+            self.on_progress()
+        return len(expired)
 
     def _send_cancel(self, attempt: Attempt, reason: str) -> None:
         """Tell the worker to drop an attempt (only on the session it was sent to)."""
@@ -348,11 +420,28 @@ class Dispatcher:
         if job is None or attempt is None:
             return
         if attempt.status != "inflight":
-            self._emit_late(attempt)
+            if self._late_result_wanted(job, attempt, msg):
+                output = self._decode(job, attempt, msg)
+                if output is not None:
+                    self._accept(job, attempt, output, late=True)
+                    return
+            self._emit_late(attempt, accepted=False)
             return
         output = self._decode(job, attempt, msg)
         if output is not None:
             self._accept(job, attempt, output)
+
+    @staticmethod
+    def _late_result_wanted(job: Job, attempt: Attempt, msg: P.Message) -> bool:
+        """Phase 5 item 5: only an ``ok`` result of a timed-out/lost attempt, still needed.
+
+        The session check already happened in :meth:`_owned_attempt`.
+        """
+        return (
+            attempt.status in {"timeout", "lost"}
+            and msg.header["status"] == "ok"
+            and any(job.tasks[t].result is None for t in attempt.task_ids)
+        )
 
     def _owned_attempt(self, channel: Channel, attempt_id: str) -> Attempt | None:
         """The attempt if ``channel`` may report it; otherwise handle the abuse, return None.
@@ -398,6 +487,7 @@ class Dispatcher:
         )
         if h["status"] == "error":
             self._fail(attempt, "error", detail=str(h.get("error")))
+            self._backoff(attempt.worker_id)
             return None
         try:
             output = self._extract_output(job, attempt, msg)
@@ -435,16 +525,18 @@ class Dispatcher:
             return None
         return output
 
-    def _accept(self, job: Job, attempt: Attempt, output: Any) -> None:
+    def _accept(self, job: Job, attempt: Attempt, output: Any, late: bool = False) -> None:
         """Store the result (first result wins), update estimates, cancel duplicates."""
         if isinstance(output, np.ndarray):
             accepted = job.apply_chunk_output(attempt.task_ids, output, attempt.worker_id)
         else:
             first = attempt.task_ids[0]
             accepted = [first] if job.mark_done(first, output, attempt.worker_id) else []
-        self._finish(attempt, "ok")
+        self._finish(attempt, "late_accepted" if late else "ok")
+        self.reputation.record_success(attempt.worker_id)
         record = self.registry.get(attempt.worker_id)
         if record is not None:
+            record.note_success()
             record.completed += 1
             record.tiles_done += len(accepted)
             work = sum(job.tasks[t].work_units for t in attempt.task_ids)
@@ -452,6 +544,8 @@ class Dispatcher:
                 job.tasks[attempt.task_ids[0]].kind, attempt.compute_ms or 0.0, work
             )
         total_s = (attempt.result_t or 0.0) - (attempt.sent_t or 0.0)
+        if late:
+            self._emit_late(attempt, accepted=True)
         self._emit_result(attempt, "ok", total_s)
         for tid in accepted:
             self.events.emit(
@@ -487,30 +581,47 @@ class Dispatcher:
                 raise ValidationError("row_stats pixel count does not match the row")
         return result
 
-    def _emit_late(self, attempt: Attempt) -> None:
+    def _emit_late(self, attempt: Attempt, accepted: bool) -> None:
         self.events.emit(
             "attempt_late",
             attempt_id=attempt.attempt_id,
             worker_id=attempt.worker_id,
-            accepted=False,
+            accepted=accepted,
         )
         if self.netlog is not None:
             self.netlog.local(
                 self._peer(attempt.worker_id),
                 "LATE",
-                "ignored",
+                "accepted" if accepted else "ignored",
+                sev=OK if accepted else None,
                 attempt=shown_id(attempt.attempt_id),
-                was=attempt.status,
+                was="timeout" if attempt.timed_out else attempt.status,
             )
 
+    def _backoff(self, worker_id: str) -> None:
+        """Error backoff (Phase 5): the worker is not scheduled until its cooldown ends."""
+        record = self.registry.get(worker_id)
+        if record is None:
+            return
+        delay = record.note_error(monotonic())
+        self.events.emit(
+            "worker_cooldown",
+            worker_id=worker_id,
+            cooldown_s=delay,
+            error_streak=record.error_streak,
+        )
+
     def _fail(self, attempt: Attempt, status: str, detail: str) -> None:
+        if attempt.status != "inflight":
+            return  # a late result that turned out bad: the attempt already failed
         record = self._finish(attempt, status)
         if record is not None:
             record.failed += 1
+        self.reputation.record_failure(attempt.worker_id, "error")
         self._emit_result(
             attempt, status, (attempt.result_t or 0) - (attempt.sent_t or 0), error=detail
         )
-        self._requeue(attempt)
+        self._requeue_and_announce(attempt)
         self.on_progress()
 
     def _emit_result(
