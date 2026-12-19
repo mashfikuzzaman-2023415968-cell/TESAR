@@ -95,6 +95,9 @@ max-statements = 60
 # timeouts) — see DECISIONS.md "ruff S603 in scripts".
 "scripts/**" = ["S603"]
 "experiments/**" = ["S603"]
+# The operator CLI imports coordinator-only packages inside the commands that use
+# them, so `reference --check-hash` and `bench` run on a numpy-only phone (DECISIONS.md).
+"mdc/cli.py" = ["PLC0415"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["mdc"]
