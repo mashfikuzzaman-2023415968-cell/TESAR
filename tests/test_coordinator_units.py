@@ -124,12 +124,20 @@ def test_make_policy() -> None:
     assert (
         make_policy(load_config(overrides=["scheduler.policy=round_robin"])).name == "round_robin"
     )
+    assert make_policy(load_config(overrides=["scheduler.policy=fastest"])).name == "fastest"
 
 
 @pytest.mark.parametrize("name", ["tesar", "fastest", "most_reliable"])
 def test_policies_not_built_yet_are_refused(name: str) -> None:
-    """The default config says ``tesar``: it loads, but no policy is substituted."""
+    """The default config says ``tesar``: it loads, but no policy is substituted.
+
+    ``fastest`` exists since Phase 6 (case kept, spec G.2 step 16): it must now be built,
+    never refused.
+    """
     cfg = load_config(overrides=[f"scheduler.policy={name}"])
+    if name == "fastest":
+        assert make_policy(cfg).name == "fastest"
+        return
     with pytest.raises(UnknownPolicyError, match="local") as info:
         make_policy(cfg)
     assert "round_robin" in str(info.value) and name in str(info.value)
@@ -248,8 +256,8 @@ def test_dispatcher_predictions() -> None:
     disp.start_job(job)
     rec = WorkerRecord("w", "w", bench_ms_per_unit=1000.0)
     task = job.tasks["s1_r00_c00"]
-    # queue 0 + compute + the flat 0.5 s network allowance (until Phase 6)
-    expected = task.work_units + 0.5
+    # queue 0 + rtt 0 (never measured) + bytes / default bandwidth + compute
+    expected = (task.input_bytes_est + task.output_bytes_est) / 1_000_000 + task.work_units
     assert disp.predict_s(["s1_r00_c00"], rec) == pytest.approx(expected)
     assert disp.timeout_s(0.1) == 3.0  # minimum
     assert disp.timeout_s(10.0) == 32.0

@@ -45,6 +45,13 @@ tasks requeued unless another copy is still in flight.
 Every outcome is counted in :class:`~mdc.coordinator.reputation.Reputation`
 (successes and failures by kind; Phase 7 turns the counts into ``rep``/``λ``).
 
+Network estimates (Phase 6): every attempt is predicted as
+``queue_wait + rtt + wire_bytes / bw + compute`` from the shared
+:class:`~mdc.coordinator.netestimator.NetEstimator` (also for ``round_robin``,
+``local`` and the fallback, so timeouts account for queueing and transfer).
+Each send records the input's compression ratio; each accepted result
+records the output's ratio and a passive bandwidth sample.
+
 Console (R6): every ``TASK_ASSIGN``, ``TASK_RESULT`` and ``TASK_CANCEL`` is a
 NET line, as are ``INTEGRITY_FAIL``, ``INVALID``, ``TIMEOUT``, ``RETRY``,
 and ``LATE`` (an error backoff is the ``worker_cooldown`` event; the
@@ -73,17 +80,16 @@ from mdc.common.netlog import FAIL, OK, WARN, NetLog, format_bytes, format_ms
 from mdc.common.ratelimit import SlidingCounter
 from mdc.common.timeutil import monotonic
 from mdc.common.validation import ValidationError, clamp_durations, validate_json_result
+from mdc.coordinator.estimators import Estimators
 from mdc.coordinator.job import Attempt, Job
-from mdc.coordinator.policies.base import Assignment, chunk_compute_s
+from mdc.coordinator.policies.base import Assignment, predict_seconds
 from mdc.coordinator.registry import Registry, WorkerRecord
-from mdc.coordinator.reputation import Reputation
 from mdc.coordinator.security_log import SecurityLog
 
 log = logging.getLogger(__name__)
 
 UNSOLICITED_PER_MINUTE = 3
 SHOWN_ID_CHARS = 12
-PRE_NETEST_ALLOWANCE_S = 0.5  # network time until Phase 6 measures it (spec Phase 5 item 2)
 
 
 def shown_id(attempt_id: str) -> str:
@@ -134,7 +140,7 @@ class Dispatcher:
         channel_for: Callable[[str], Channel | None],
         on_progress: Callable[[], None],
         netlog: NetLog | None = None,
-        reputation: Reputation | None = None,
+        estimators: Estimators | None = None,
     ) -> None:
         self.cfg = config
         self.registry = registry
@@ -143,7 +149,9 @@ class Dispatcher:
         self.channel_for = channel_for
         self.on_progress = on_progress
         self.netlog = netlog
-        self.reputation = reputation if reputation is not None else Reputation()
+        self.estimators = estimators if estimators is not None else Estimators.from_config(config)
+        self.reputation = self.estimators.reputation
+        self.netest = self.estimators.netest
         self.job: Job | None = None
         self.traffic = TrafficCounters()
         self._attempt_session: dict[str, str] = {}
@@ -169,17 +177,17 @@ class Dispatcher:
         return remaining / max(1, record.slots)
 
     def predict_s(self, task_ids: list[str] | tuple[str, ...], record: WorkerRecord) -> float:
-        """``queue_wait + compute + 0.5 s`` for assignments without a prediction.
-
-        Spec Phase 5 item 2: until the network estimator exists (Phase 6) the
-        network part of the prediction is a flat 0.5 s allowance.
-        """
+        """``queue_wait + rtt + wire_bytes / bw + compute`` for assignments without one."""
         if self.job is None:
             return 0.0
-        return (
-            self.queue_wait_s(record)
-            + chunk_compute_s(self.job, task_ids, record.ms_per_unit)
-            + PRE_NETEST_ALLOWANCE_S
+        return predict_seconds(
+            self.job,
+            task_ids,
+            record.ms_per_unit,
+            self.netest.rtt(record.worker_id),
+            self.netest.bw(record.worker_id),
+            self.queue_wait_s(record),
+            self.netest.compression_table(),
         )
 
     def timeout_s(self, predicted_s: float) -> float:
@@ -208,6 +216,7 @@ class Dispatcher:
                 self.cfg.network.compression,
                 self.cfg.network.zlib_level,
             )
+            self.netest.on_compression(kind, "in", int(data.nbytes), len(payload))
         predicted = (
             assignment.predicted_s
             if assignment.predicted_s is not None
@@ -246,6 +255,8 @@ class Dispatcher:
             predicted_s=round(predicted, 4),
             timeout_s=round(attempt.timeout_s, 4),
             bytes_in=len(payload),
+            est_rtt_s=round(self.netest.rtt(record.worker_id), 5),
+            est_bw_bytes_per_s=round(self.netest.bw(record.worker_id), 1),
         )
         if self.netlog is not None:
             self.netlog.sent(
@@ -544,6 +555,18 @@ class Dispatcher:
                 job.tasks[attempt.task_ids[0]].kind, attempt.compute_ms or 0.0, work
             )
         total_s = (attempt.result_t or 0.0) - (attempt.sent_t or 0.0)
+        if isinstance(output, np.ndarray):
+            kind = job.tasks[attempt.task_ids[0]].kind
+            self.netest.on_compression(kind, "out", int(output.nbytes), attempt.bytes_out)
+        if not late:  # a late result's round trip says nothing about the link
+            self.netest.on_transfer(
+                attempt.worker_id,
+                total_s,
+                attempt.compute_ms,
+                attempt.queue_ms,
+                attempt.bytes_in,
+                attempt.bytes_out,
+            )
         if late:
             self._emit_late(attempt, accepted=True)
         self._emit_result(attempt, "ok", total_s)

@@ -44,6 +44,7 @@ from typing import Any
 
 from mdc.common.config import Config
 from mdc.common.timeutil import monotonic, wait_event
+from mdc.coordinator.estimators import Estimators
 from mdc.coordinator.job import RUNNABLE, Job, TaskNode
 from mdc.coordinator.policies.base import Assignment, Policy, SchedulingContext, WorkerView
 from mdc.coordinator.registry import Registry, WorkerRecord
@@ -62,8 +63,18 @@ class Scheduler:
         registry: Registry,
         dispatcher: Any,  # the Dispatcher (.send, .events, .netlog; tests pass fakes)
         policy: Policy,
+        estimators: Estimators | None = None,
     ) -> None:
         self.cfg = config
+        # The dispatcher's estimators unless given: both must see the same models.
+        shared = getattr(dispatcher, "estimators", None)
+        self.estimators = (
+            estimators
+            if estimators is not None
+            else shared
+            if isinstance(shared, Estimators)
+            else Estimators.from_config(config)
+        )
         self.registry = registry
         self.dispatcher = dispatcher
         self.policy = policy
@@ -177,8 +188,11 @@ class Scheduler:
             ms_per_unit={k: e.value for k, e in record.speed.items() if e.value is not None},
             bench_ms_per_unit=record.bench_ms_per_unit,
             battery=dict(record.battery),
-            bw_bytes_per_s=self.cfg.netest.default_bw_bytes_per_s,
+            rtt_s=self.estimators.netest.rtt(record.worker_id),
+            bw_bytes_per_s=self.estimators.netest.bw(record.worker_id),
             inflight_remaining_s=self.inflight_remaining_s(record, now),
+            # λ is estimated from Phase 7 on; until then every worker gets the default.
+            failure_rate_per_s=self.cfg.reputation.default_failure_rate_per_s,
         )
 
     def schedule_once(self) -> int:
@@ -209,6 +223,7 @@ class Scheduler:
             config=self.cfg,
             now=now,
             blocked=reserved,
+            compression=self.estimators.netest.compression_table(),
         )
         taken: set[str] = set(reserved)
         for assignment in self.policy.assign(ctx):
