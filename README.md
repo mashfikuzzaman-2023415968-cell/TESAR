@@ -77,6 +77,14 @@ python -m mdc.worker --join-file w2.join --coordinator 192.168.0.10:50010
 python -m mdc.worker --join-file w1.join --diag                     # diagnostics, never secrets
 ```
 
+Local cluster and failure injection (from Phase 5; emulated devices on one laptop):
+
+```bash
+python scripts/local_cluster.py configs/cluster_profiles/hetero_faulty6.yaml --seed 1
+python scripts/chaos.py --events runs/latest/events.jsonl --stop slow-phone@3 --cont slow-phone@12 \
+    --random-kills 1 --window 5-15 --seed 7
+```
+
 Coordinator flags: `--bind HOST`, `--port N`, `--advertise HOST`, `--net-log quiet|normal|verbose`,
 `--no-color`, `--log-level`, `--output-dir DIR`, `--exit-after-job`, `--wait-timeout-s S`. Results
 go to `runs/latest/` (`output.png`, `reference.png`, `report.json`, `events.jsonl`,

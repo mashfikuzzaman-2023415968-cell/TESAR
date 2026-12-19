@@ -148,7 +148,8 @@ class); pings go to all workers concurrently, each send bounded by one ping inte
 that stopped reading cannot delay the others. Workers go PROBING → ACTIVE right after WELCOME
 (`reason=probe skipped`) until the Phase 6 probe. Predictions (`queue + transfer + compute`) use
 no RTT and `netest.default_bw_bytes_per_s` until the Phase 6 estimator. The attempt timeout is
-computed and recorded now but enforced from Phase 5.
+computed and recorded now but enforced from Phase 5 (Phase 5 changed the network part of the
+prediction to a flat 0.5 s, as the spec asks, until the estimator exists).
 
 **2026-12-20 — Phase 4 — Reports contain only what exists.** `report.json` and `snapshot.json`
 leave out fields whose model arrives later (reputation and λ, energy, RTT/bandwidth estimates,
@@ -162,3 +163,40 @@ rotate one file.
 **2026-12-20 — Phase 4 — Beacon `name` is the host name.** Reduced to the characters the beacon
 label allows (`[A-Za-z0-9_.-]`, 64 at most), `coordinator` if nothing is left. Workers print it in
 their `BEACON` line (`coord=lab-laptop`), which helps when two coordinators share a network.
+
+**2026-12-20 — Phase 5 — One periodic check instead of a timer per attempt.** The failure
+detector's loop runs every 0.25 s and does both the SUSPECT/DEAD checks and the attempt-timeout
+sweep (the spec's preferred option). Timeouts therefore fire up to 0.25 s late, which is small next
+to `task_timeout_min_s`, and there are never thousands of timer handles to cancel.
+
+**2026-12-20 — Phase 5 — No new NET event for the error backoff.** The spec's event list (6.5) has
+no cooldown line, so the backoff is the `worker_cooldown` event in `events.jsonl`; on the console
+the `TASK_RESULT status=error` line just before it shows the cause. Adding an event name outside
+the list would make `NetLog` refuse it by design.
+
+**2026-12-20 — Phase 5 — "Without a local worker" means no trusted record exists.** The fallback
+reserves exhausted tasks whenever the coordinator has a trusted local worker record, even while
+that worker is restarting (the tasks wait for it); only when there is none at all
+(`workers.local_worker: false`) do tasks stay with the policy, with one warning.
+
+**2026-12-20 — Phase 5 — Local takeover ignores `allow_local`.** When no remote worker is ACTIVE
+(all dead, left or quarantined), the local worker runs the ready tasks even with
+`scheduler.allow_local: false`; workers that are only cooling down still count as present. A job
+must never hang, and `allow_local` expresses a preference, not a ban.
+
+**2026-12-20 — Phase 5 — Late results go through every normal check.** A late result that is
+still wanted is decoded and validated exactly like a timely one (integrity, shape, staleness); if
+any check fails it is logged as `LATE ignored` and the attempt keeps its `timeout`/`lost` status
+and failure count, so a late result can never make the record worse or count twice.
+
+**2026-12-20 — Phase 5 — Reputation counters now, scores in Phase 7.** `reputation.py` holds per
+device the number of successes and failures by kind, and the dispatcher feeds it at every outcome
+(`disconnect` on loss, `timeout`, `error` for error and rejected results). Phase 7 adds the Beta
+score and λ on top of the same calls instead of adding new hooks.
+
+**2026-12-20 — Phase 5 — The P5 gate check uses `chaos.py`, not `--crash-after-s`.** The crash
+timer starts with the worker process, and the gate starts workers together with the coordinator,
+so a fixed delay may fire before or after the job. `chaos.py --events` starts its clock at
+`job_started`, so the SIGKILL always lands mid-job and the check can require both lost and
+timed-out attempts. The pytest crash test keeps `--crash-after-s 2` with workers started after the
+coordinator is ready.

@@ -138,3 +138,48 @@ Manual check (Phase 4): enroll `w1` and `w2`, run
 and `python -m mdc.worker --join-file w1.join` / `w2.join` in two more terminals; watch the NET
 lines; the output matches the reference. A third worker with a tampered join file is rejected and
 `~/.mdc/logs/security.jsonl` records `auth_failed`.
+
+## Phase 5 — Failure detection and recovery
+
+- `tests/test_failure_detection.py` — with a fake clock and a real small image job: SUSPECT after
+  `suspect_after_s` (reported once) and back to ACTIVE on a PONG (queue info recorded); DEAD after
+  `dead_after_s` closes the connection, loses and requeues the attempt, records a `disconnect`,
+  wakes the scheduler and prints RETRY; boundaries and non-ACTIVE states left alone; no double
+  DEAD; the loops start, sweep and stop, and survive an exception; timeout sweep (exact boundary,
+  `TASK_CANCEL`, TIMEOUT/RETRY lines with the next attempt number) and waiting for another copy;
+  prediction = compute + 0.5 s; late rules: accepted after timeout or loss (other copies
+  cancelled), ignored when the task is done, late errors and late invalid results change nothing,
+  a new session cannot deliver an old attempt, cancelled attempts are never revived; trusted
+  fallback (one tile on the local worker, never offered to the policy, announced once, waits for a
+  busy local worker, replicas count and verification attempts do not); a single warning without
+  a local worker; local takeover when no remote worker is left; error backoff (ineligible while
+  cooling down, reset by a success, 0.25 → 10 s cap, < 50 attempts in 10 s for an always-failing
+  worker); the reputation counters.
+- `tests/test_cluster_tools.py` — the four shipped profiles (lab mode exactly when fault flags
+  are used, the two dishonest workers), malformed profiles rejected, worker argv without secrets
+  and with mock battery by default, enrollment then re-keying with the same `worker_id`, 0600/0700
+  modes, a real launch and clean stop, the per-IP hint, `--extra-args` only with lab mode; chaos
+  action parsing, seeded random kills, plan ordering and validation, signals on schedule (with a
+  fake clock), `job_started` wait, CLI errors.
+- `tests/test_e2e_failures.py` (e2e, run ×3 by the milestone gate) — real worker processes slowed
+  by 400 ms emulated delay so faults land mid-job: `--crash-after-s 2` (64 tiles; the worker exits,
+  is DEAD, `attempts_lost + attempts_timeout >= 1`), `--drop-prob 1.0` (every attempt times out,
+  none accepted), SIGSTOP longer than `dead_after_s` then SIGCONT (SUSPECT then DEAD, work
+  recovered, the worker reconnects to ACTIVE), a flaky worker (drops out at least once), all remote
+  workers dropping → every task falls back to the local worker exactly once, a worker that refuses
+  every task (battery 5 %) is backed off (< 50 attempts per 10 s), and the `hetero_faulty6` cluster
+  through `local_cluster.py`. Every test checks the output against the reference and that no task
+  was completed twice.
+- `tests/test_concurrency.py` — adds a scan that keeps `asyncio.wait_for` out of `mdc/`.
+
+Phase check P5 (gate step 17) runs the real coordinator CLI with three worker processes on 64
+tiles: `scripts/chaos.py` SIGKILLs one worker one second after `job_started`, another drops every
+result. Output must be correct, no task done twice, and the report must show lost *and* timed-out
+attempts; the console must show TIMEOUT, RETRY, STATE and DISCONNECT.
+
+Manual check (Phase 5): start the coordinator with
+`--set liveness.suspect_after_s=1 --set liveness.dead_after_s=2`
+and `--run-job --wait-workers 6`, then
+`python scripts/local_cluster.py configs/cluster_profiles/hetero_faulty6.yaml` and, once the job
+runs, `python scripts/chaos.py --events runs/latest/events.jsonl --stop slow-phone@2 --cont slow-phone@8`.
+Watch SUSPECT/DEAD/RETRY/TIMEOUT lines; `report.json` has `output_correct: true`.

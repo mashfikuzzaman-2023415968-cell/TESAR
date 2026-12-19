@@ -187,8 +187,9 @@ join code would make the phone unable to connect. `network.advertise_host` or `-
   was sent to; otherwise `result_from_wrong_worker` is logged, nothing is stored and the sender is
   charged a failure. **Unsolicited results** (unknown attempt ids) are logged
   (`unsolicited_result`); a fourth within a minute disconnects the sender and adds a strike.
-* **What a result must pass before it is stored:** ownership, still in flight (late results are
-  ignored), `status`, payload SHA-256 (a mismatch is a transmission error: rescheduled, not held
+* **What a result must pass before it is stored:** ownership, still in flight (Phase 5: a late
+  result is considered only for a timed-out or lost attempt, only `ok`, only from its own session,
+  only while still needed), `status`, payload SHA-256 (a mismatch is a transmission error: rescheduled, not held
   against the worker), exact output shape and dtype or the JSON schema of its kind, the row pixel
   count for row statistics, and the DAG epoch check. Self-reported `compute_ms`/`queue_ms` are
   clamped to the round trip the coordinator measured; HELLO slots, benchmark and battery are
@@ -203,6 +204,23 @@ join code would make the phone unable to connect. `network.advertise_host` or `-
   connection; only validated messages reach the components.
 * **Console lines never carry secrets**: field names are never secret-like, and the security test
   of the AUTH_FAIL lines checks that the device secret does not appear.
+
+## Phase 5 controls (in place): failures and misbehaving workers
+
+* **A frozen or silent worker loses its session.** DEAD closes the TCP connection, so a worker
+  resumed after SIGSTOP must authenticate again; results for attempts of the old session are
+  refused as `result_from_wrong_worker`.
+* **Late results cannot be abused.** Only `ok` results of timed-out or lost attempts, from the
+  session they were sent to, while one of their tasks still has no result, and after every normal
+  check; a late error or invalid result changes nothing. A task is never completed twice.
+* **No hot loop from a refusing worker.** Error results put the worker into an exponential cooldown
+  (0.25 s … 10 s), bounding a worker that refuses everything to < 50 attempts per 10 s.
+* **The job cannot be held hostage.** Attempt timeouts free work held by a worker that keeps its
+  connection but never answers; after `max_attempts_per_task` a task runs only on the trusted
+  local worker; with no remote worker left, the local worker takes over.
+* **Cluster tooling keeps secrets off argv.** `local_cluster.py` writes each join code to a 0600
+  file in a 0700 directory and passes `--join-file`; it strips `MDC_JOIN_CODE` from the children's
+  environment.
 
 ## Controls still to come (spec S.12)
 

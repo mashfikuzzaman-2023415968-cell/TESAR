@@ -36,10 +36,11 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
 | `__main__.py` | CLI, banner (bind address, LAN addresses, worker command, fingerprint, policy), exit codes |
 | `server.py` | `asyncio.start_server` with TLS; ban and connection limits right after TLS; handshake; per-connection reader; live revocation |
 | `registry.py` | `WorkerRecord` per enrolled `worker_id` (survives reconnects); state machine; `STATE` lines |
-| `failure_detector.py` | PING keepalive (concurrent sends, each bounded by one interval), PONG bookkeeping, `HEARTBEAT` summaries. Phase 5 adds SUSPECT/DEAD and timeouts |
-| `scheduler.py` | Event-driven loop: wakes on any change or every 0.5 s; enforces capacity and validity of every policy decision |
+| `failure_detector.py` | PING keepalive (concurrent sends, each bounded by one interval), PONG bookkeeping, `HEARTBEAT` summaries; a 0.25 s check loop for SUSPECT/DEAD and the attempt-timeout sweep |
+| `scheduler.py` | Event-driven loop: wakes on any change or every 0.5 s; enforces capacity and validity of every policy decision; error cooldowns, trusted fallback, local takeover |
 | `policies/` | Pure decision functions (`local`, `round_robin` now; `fastest` Phase 6; `most_reliable`, `tesar` Phase 9) |
-| `dispatcher.py` | Attempts: send, result checks (ownership, late, integrity, schema, staleness), accept, requeue, cancel |
+| `dispatcher.py` | Attempts: send, result checks (ownership, late rules, integrity, schema, staleness), accept, requeue, cancel, timeouts, error backoff |
+| `reputation.py` | Per-device success/failure counters by kind (Phase 7 adds the score and λ) |
 | `job.py`, `job_builder.py` | Task DAG and its construction (Phase 2) |
 | `assembler.py` | Reference in a background thread (cached in `runs/.cache/`), stage 3, comparison |
 | `metrics.py` | `report.json` |
@@ -59,6 +60,9 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
 5. When every stage-2 task is done, stage 3 runs in a thread, `output.png` is compared with the
    reference and `report.json` is written (`output_correct`, `differing_pixels`).
 6. A disconnect marks the worker DEAD (LEFT after `BYE`) and requeues its in-flight attempts.
+   So does silence: SUSPECT after `suspect_after_s`, DEAD (connection closed) after
+   `dead_after_s`. An attempt without a result after its `timeout_s` is cancelled and requeued;
+   after `max_attempts_per_task` attempts a task runs on the trusted local worker.
 
 ## Events and console lines
 
@@ -76,13 +80,15 @@ line (spec Section 10 and 6.5). This is the single place where the mapping is ke
 | `attempt_sent` | `TASK_ASSIGN` | both | 3/4 |
 | `attempt_result` | `TASK_RESULT` (and `INTEGRITY_FAIL` / `INVALID` before a failed one) | both | 3/4 |
 | `attempt_cancelled` | `TASK_CANCEL` | both | 3/4 |
-| `attempt_late` | `LATE` | coord | 4 |
-| `attempt_lost` | `DISCONNECT` (with `requeue=N`) | coord | 4 |
+| `attempt_late` | `LATE accepted` / `LATE ignored` | coord | 4/5 |
+| `attempt_lost` | `DISCONNECT` (with `requeue=N`), `RETRY` per requeued task | coord | 4/5 |
 | `worker_strike` | `STRIKE` | coord | 4 |
 | — (keepalive) | `PING`, `PONG` (verbose), `HEARTBEAT` (every `heartbeat_summary_s`) | both | 3/4 |
 | — (every frame) | `SEND`, `RECV` (verbose) | both | 3/4 |
 | — (shutdown) | `DISCONNECT` per worker, `STOP` | coord | 4 |
-| `attempt_timeout`, `task_fallback_local` | `TIMEOUT`, `RETRY`, `FALLBACK` | coord | 5 |
+| `attempt_timeout` | `TIMEOUT` (warning), `TASK_CANCEL`, `RETRY` | coord | 5 |
+| `task_fallback_local` | `FALLBACK` | coord | 5 |
+| `worker_cooldown` | — (the `TASK_RESULT status=error` line before it) | coord | 5 |
 | `probe_done` | `PROBE`, `PROBE_ACK` | both | 6 |
 | `verify_started`, `verify_result`, `worker_quarantined` | `VERIFY`, `STRIKE`, `REPAIR` | coord | 10 |
 | `dashboard_started` | `HTTP`, `WS_OPEN`, `WS_CLOSE` | coord | 11 |
