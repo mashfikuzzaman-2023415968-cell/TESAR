@@ -7,7 +7,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 |---|---|---|---|
 | 0 | Taeen | `phase-00-skeleton` | done |
 | 1 | Taeen | `phase-01-protocol-auth` | done |
-| 2 | Taeen | `phase-02-tasks-dag` | — |
+| 2 | Taeen | `phase-02-tasks-dag` | done |
 | 3 | Taeen | `phase-03-worker` | — |
 | 4 | Taeen | `phase-04-coordinator-core` | — |
 | 5 | Taeen | `phase-05-failure-recovery` | — |
@@ -140,3 +140,59 @@ None.
 - Coverage: 99.5%
 - Test functions: 399 (+191 this phase); test cases run: 967
 <!-- /gate:phase-1 -->
+
+## Phase 2 — Compute tasks, tiling, DAG
+
+**Owner:** Taeen · **Branch:** `phase-02-tasks-dag`
+
+### Built
+- `mdc/tasks/`: integer image pipeline (box blur via summed-area table, Sobel L1, edge-replicated
+  reference), exact tiling with halos and chunk splitting, row statistics, synthetic hash chains,
+  the `TASK_KINDS` registry with the cost model, the benchmark, and `errors.py` (deadlines,
+  `TaskTimeLimitError`). Every kernel checks its own parameters with exact `int` types.
+- Pinned reference output: `image_pipeline.REFERENCE_CHECK_SHA256` over a formula-defined image
+  (r=2, iters=8); `python -m mdc.cli reference --check-hash` prints `MATCH`/`MISMATCH` and needs
+  only numpy, so it runs on phones.
+- `mdc/coordinator/job.py`: `TaskNode`, `Attempt`, `Job` (readiness, `mark_done`, transitive
+  `invalidate` with epochs, `replace_result`, `attempt_is_current`, `is_complete`, final assembly).
+- `mdc/coordinator/job_builder.py`: image and synthetic jobs from the configuration, defensive image
+  loading (S.9.8), `task_limits(cfg)`, `execute_inprocess`.
+- `mdc/cli.py`: `reference` (and `--check-hash`), `compare`, `bench`; coordinator-only packages are
+  imported lazily. Phase check P2 in the gate.
+
+### Tested
+See `docs/TESTING.md` (Phase 2). Manual check: `python -m mdc.cli bench` prints a positive
+ms-per-unit value; `python -m mdc.cli reference --image data/images/test_512.png --out ref.png`
+writes a plausible edge image.
+
+### Known issues
+None.
+
+<!-- gate:phase-2 -->
+#### Gate run — Phase 2
+
+**PHASE 2 GATE: PASS** — 2026-12-19T17:39:15+00:00 — branch `phase-02-tasks-dag` — Python 3.12.15
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 0.6s | Python 3.12.15; tools ok; branch phase-02-tasks-dag |
+| 2 compile | PASS | 0.1s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.0s | formatted |
+| 4 lint | PASS | 0.0s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 0.2s | mypy clean |
+| 6 sast | PASS | 0.4s | no medium/high findings |
+| 7 forbidden | PASS | 0.2s | clean; 1 reviewed exemption(s) |
+| 8 isolation | PASS | 0.1s | worker side = stdlib + numpy |
+| 9 requirements | PASS | 0.2s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 0.3s | no known vulnerabilities |
+| 11 unit+prop+integ | PASS | 31.5s | coverage 99.2% (threshold 70%) |
+| 12 security | PASS | 7.3s | security suite green |
+| 13 e2e | SKIP | 0.0s | e2e tests start at Phase 4 |
+| 14 perf/soak | SKIP | 0.0s | perf from Phase 9, soak at Phase 14 |
+| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 99%, protocol.py 100%, tls.py 100%, validation.py 100%, enrollment.py 99% |
+| 16 skip-guard | PASS | 0.0s | 1210 test cases, 0 skipped (all known); 505 test functions, +106 this phase (min 80) |
+| 17 phase-checks | PASS | 0.7s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH |
+
+- Coverage: 99.2%
+- Test functions: 505 (+106 this phase); test cases run: 1210
+<!-- /gate:phase-2 -->

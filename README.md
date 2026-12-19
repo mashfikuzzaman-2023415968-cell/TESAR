@@ -55,6 +55,15 @@ python -m mdc.cli show-fingerprint             # the pinned certificate fingerpr
 python -m mdc.cli revoke --name phone-a        # its secret stops working at once
 ```
 
+Compute commands (from Phase 2):
+
+```bash
+python -m mdc.cli reference --image data/images/test_512.png --out ref.png   # ground truth
+python -m mdc.cli compare ref.png other.png    # "identical" or the number of differing pixels
+python -m mdc.cli bench                        # this machine's ms per work unit
+python -m mdc.cli reference --check-hash       # MATCH on every correct platform (phones too)
+```
+
 ## Development
 
 - Specification: `TESAR_BUILD_SPEC.md` (single source of truth).

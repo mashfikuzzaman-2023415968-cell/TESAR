@@ -613,9 +613,43 @@ def check_p1(gate: Gate) -> str:
     return "cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent"
 
 
+def check_p2(gate: Gate) -> str:
+    """P2: ``cli reference`` on test_1000x1300.png equals the tiled in-process assembly,
+    and ``cli reference --check-hash`` reproduces the pinned reference hash."""
+    _import_repo()
+    import numpy as np  # noqa: PLC0415
+
+    from mdc.coordinator.job_builder import (  # noqa: PLC0415
+        build_image_job_from_array,
+        execute_inprocess,
+        load_image,
+    )
+
+    image_path = ROOT / "data" / "images" / "test_1000x1300.png"
+    with tempfile.TemporaryDirectory() as tmp:
+        ref_path = Path(tmp) / "ref.png"
+        args = ["--image", str(image_path), "--r", "2", "--iters", "8", "--out", str(ref_path)]
+        expect_ok(run(py("-m", "mdc.cli", "reference", *args), timeout=600), "mdc.cli reference")
+        expected = load_image(ref_path)
+        job = build_image_job_from_array(load_image(image_path), 128, 2, 8, 64)
+        tiled = execute_inprocess(job, [1, 3, 8, 2])["output"]
+    if not np.array_equal(tiled, expected):
+        differing = int(np.count_nonzero(tiled != expected))
+        raise StepFailed(f"tiled output differs from reference in {differing} pixels")
+    check = run(py("-m", "mdc.cli", "reference", "--check-hash"), timeout=300)
+    expect_ok(check, "mdc.cli reference --check-hash")
+    if not check.stdout.startswith("MATCH"):
+        raise StepFailed(f"reference hash check: {check.stdout.strip()}")
+    return (
+        f"reference {expected.shape[1]}x{expected.shape[0]} == tiled ({len(job.tasks)} tasks); "
+        "pinned hash MATCH"
+    )
+
+
 PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     0: check_p0,
     1: check_p1,
+    2: check_p2,
 }
 
 

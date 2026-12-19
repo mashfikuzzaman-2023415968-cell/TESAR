@@ -52,3 +52,22 @@ Run one layer: `python -m pytest -m security`. Run everything except slow layers
   masked, LogRecordFactory catches records sent to foreign handlers, security log rules.
 - `tests/property/test_fuzz_protocol.py`, `tests/property/test_fuzz_validation.py` — random bytes
   only ever raise the declared error types, never hang, peak memory bounded.
+
+## Phase 2
+
+- `tests/test_image_pipeline.py` — blur/Sobel against naive double-loop references on random
+  images, constant images, shapes, parameter limits and exact types, deadlines, the pinned
+  reference hash (and that one changed pixel changes it).
+- `tests/test_tiling.py`, `tests/property/test_prop_tiling.py` — tiled output equals the reference
+  byte for byte for random images, radii, iteration counts and chunkings (≥ 200 Hypothesis
+  examples), grid geometry, invalid chunks.
+- `tests/test_synthetic.py` — known digest, definition, determinism, parameter checks, deadline.
+- `tests/test_dag.py` — readiness, invalidation cascades, epochs reject stale attempts,
+  `replace_result`, final assembly, image loading limits.
+- `tests/test_job_builder.py` — jobs from the configuration, task ids and dependencies, cost model,
+  task limits, in-process runs on the real test images equal the reference, synthetic seeds and
+  XOR, kernel outputs pass the result validators.
+- `tests/test_tasks.py`, `tests/security/test_sec_kernels.py` — registry, cost model, benchmark,
+  kernels refuse bad parameters even when called directly.
+- `tests/test_cli.py` — `reference`, `--check-hash` (match, mismatch, no config, numpy-only run),
+  `compare`, `bench`, one-line errors.
