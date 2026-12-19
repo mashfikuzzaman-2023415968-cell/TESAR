@@ -4,8 +4,11 @@ Provided so far (later phases add certificate, registry, worker and
 coordinator fixtures as their components appear):
 
 * ``repo_root``      — absolute path of the repository.
-* ``tmp_state_dir``  — a fresh private state directory (mode 0700). Phase 1
-  adds the coordinator certificate and ``devices.json`` fixtures on top of it.
+* ``tmp_state_dir``  — a fresh private state directory (mode 0700).
+* ``tls_cert``       — a fresh coordinator certificate inside ``tmp_state_dir``.
+* ``security_log``   — the security audit log of ``tmp_state_dir``.
+* ``registry``       — an empty device registry in ``tmp_state_dir``.
+* ``enrolled(name)`` — enroll a device; returns the path of its 0600 join file.
 * ``free_port``      — a TCP port that was free a moment ago.
 * ``lan_ip``         — this machine's non-loopback IPv4 address, or ``None``.
 * an autouse guard that fails any test during which asyncio reported a
@@ -24,12 +27,16 @@ import json
 import logging
 import os
 import socket
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
+from mdc.common.credentials import write_join_file
 from mdc.common.statedir import ensure_private_dir
+from mdc.coordinator.certs import CertInfo, generate_certificate
+from mdc.coordinator.enrollment import DeviceRegistry
+from mdc.coordinator.security_log import SecurityLog
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 # Documentation address (TEST-NET-2, RFC 5737): connecting a UDP socket to it
@@ -47,6 +54,37 @@ def repo_root() -> Path:
 def tmp_state_dir(tmp_path: Path) -> Path:
     """A fresh private state directory (0700), like ``~/.mdc`` but per test."""
     return ensure_private_dir(tmp_path / "state")
+
+
+@pytest.fixture
+def tls_cert(tmp_state_dir: Path) -> CertInfo:
+    """A fresh self-signed coordinator certificate (key 0600) in ``tmp_state_dir``."""
+    return generate_certificate(tmp_state_dir, days=30)
+
+
+@pytest.fixture
+def security_log(tmp_state_dir: Path) -> Iterator[SecurityLog]:
+    """The security audit log of ``tmp_state_dir`` (closed after the test)."""
+    sec_log = SecurityLog.for_state_dir(tmp_state_dir)
+    yield sec_log
+    sec_log.close()
+
+
+@pytest.fixture
+def registry(tmp_state_dir: Path, security_log: SecurityLog) -> DeviceRegistry:
+    """An empty device registry in ``tmp_state_dir``."""
+    return DeviceRegistry(tmp_state_dir, security_log)
+
+
+@pytest.fixture
+def enrolled(registry: DeviceRegistry, tls_cert: CertInfo, tmp_path: Path) -> Callable[..., Path]:
+    """Factory: ``enrolled("phone-a", port=1234)`` -> path of a 0600 join file."""
+
+    def make(name: str, host: str = "127.0.0.1", port: int = 50010) -> Path:
+        code = registry.enroll(name, host, port, tls_cert.fingerprint)
+        return write_join_file(tmp_path / "joins" / f"{name}.join", code)
+
+    return make
 
 
 @pytest.fixture
