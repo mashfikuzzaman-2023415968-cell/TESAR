@@ -1,0 +1,57 @@
+# TESAR-Live
+
+**Reliability-aware compute offloading in a Mobile Device Cloud, over real sockets.**
+
+A coordinator (laptop) splits a compute-intensive image job into tiles and offloads them to nearby
+donor devices (Android phones via Termux, other laptops) over TLS-protected TCP connections that we
+implement ourselves on the Python standard library. For every task it chooses where to run it by
+trading **execution speed-up** against **reliability** (device reputation) while keeping each
+device's **energy** use within limits — the idea of the TESAR framework:
+
+> S. Saha, M. A. Habib, T. Adhikary, M. A. Razzaque, M. M. Rahman, "Tradeoff between execution
+> speedup and reliability for compute-intensive code offloading in mobile device cloud,"
+> *Multimedia Systems* 25, 577–589 (2019), DOI 10.1007/s00530-017-0563-8.
+
+Workers may crash, leave Wi-Fi range, slow down, run out of battery or even return wrong results;
+the system detects this, recovers and still produces a correct output.
+
+## Team
+
+| Member | Phases | Scope |
+|---|---|---|
+| Taeen | 0–7 | Skeleton and tooling, wire protocol and security, compute kernels, worker, coordinator, failure recovery, network estimation, reputation |
+| Sara | 8–14 | Energy model, TESAR scheduling policies, result verification, dashboard, Android deployment, experiments, documentation |
+
+## Lab requirements
+
+| # | Requirement | How |
+|---|---|---|
+| R1 | Real sockets, no networking frameworks | stdlib `socket`/`ssl`/`asyncio` only; our own protocol, HTTP and WebSocket code |
+| R2 | Real network, configurable IP/port | `--bind`/`--port` on the coordinator, `--coordinator HOST:PORT` on workers, UDP discovery |
+| R3 | Several simultaneous clients | one asyncio event loop, per-connection tasks and write locks |
+| R4 | Clear application protocol | length-prefixed `MDC1` frames, 13 message types, documented handshake |
+| R5 | Reliability/control mechanisms | heartbeats, timeouts, retries, reconnects, integrity checks, verification, rate limits |
+| R6 | Timestamped console logs | `NET` lines on the coordinator and every worker (`mdc/common/netlog.py`) |
+
+Full evidence: `docs/REQUIREMENTS_COMPLIANCE.md` (Phase 14).
+
+## Quick start
+
+The system is built phase by phase; the laptop-only quick start is completed in Phase 14. For now:
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+python scripts/make_test_images.py
+python scripts/phase_gate.py --phase "$(cat .phase)"
+```
+
+## Development
+
+- Specification: `TESAR_BUILD_SPEC.md` (single source of truth).
+- Progress and gate results: `PROGRESS.md`; deviations: `DECISIONS.md`; field findings: `OBSERVATIONS.md`.
+- Every phase ends with `python scripts/phase_gate.py --phase N` printing `PHASE N GATE: PASS`.
+
+## Licence
+
+MIT — see `LICENSE`.
