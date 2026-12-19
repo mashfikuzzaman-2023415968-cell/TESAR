@@ -38,7 +38,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 - Shared modules: `events.py` (JSONL events, 1000-event ring, subscribers), `ewma.py`, `ids.py`,
   `timeutil.py` (`wait_event`), `statedir.py`, `logging_setup.py`, `redact.py`, `safe_names.py`.
 - Tooling: `scripts/phase_gate.py` (all 18 steps), `check_forbidden.py`, `check_worker_isolation.py`,
-  `check_requirements.py` (R1/R2/R6), `make_test_images.py`; pre-commit; CI on Python 3.10 and 3.12;
+  `check_requirements.py` (R1/R2/R6), `make_test_images.py`; pre-commit; CI on Python 3.11 and 3.12;
   hashed universal lock files.
 - Test helpers: `tests/conftest.py` (state dir, free port, LAN IP, asyncio leak guard, gate results
   writer), `tests/helpers/netlog_capture.py`, `tests/helpers/procs.py`.
@@ -53,7 +53,7 @@ None.
 <!-- gate:phase-0 -->
 #### Gate run — Phase 0
 
-**PHASE 0 GATE: PASS** — 2026-12-19T17:09:07+00:00 — branch `phase-00-skeleton` — Python 3.12.15
+**PHASE 0 GATE: PASS** — 2026-12-19T17:17:38+00:00 — branch `phase-00-skeleton` — Python 3.12.15
 
 | Step | Status | Time | Notes |
 |---|---|---|---|

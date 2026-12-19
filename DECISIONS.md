@@ -70,5 +70,21 @@ sends no packet.
 
 **2026-12-19 — Phase 0 — Lock files.**
 `requirements.lock` and `requirements-worker.lock` were generated with
-`uv pip compile --universal --python-version 3.10 --generate-hashes requirements.txt -o requirements.lock`
+`uv pip compile --universal --python-version 3.11 --generate-hashes requirements.txt -o requirements.lock`
 (and the same for the worker file); the command is also the first comment of each lock file.
+
+**2026-12-19 — Phase 0 — Minimum Python raised from 3.10 to 3.11 (spec updated, agreed by Taeen).**
+The dependency audit found many CVEs in Pillow 12.3.0, the last Pillow release for Python 3.10; the
+fixed release (13.0.0) requires Python 3.11. A coordinator on 3.10 would therefore always run a
+vulnerable image parser. Termux ships Python 3.12+, so phones are unaffected. Changed:
+`requires-python = ">=3.11"`, ruff `py311`, mypy `3.11`, CI matrix 3.11 + 3.12, lock files
+regenerated with `--python-version 3.11`, and the spec (rule 0.1.10, rule 0.1.17, Sections 2, 3,
+G.2, G.5, Phase 0, Phase 4 and Section 15). The asyncio pitfalls that still apply to 3.11 stay in
+force (`wait_for` swallowing cancellation, `Server.wait_closed()` not waiting for handlers before
+3.12). Alternatives rejected: ignoring the Pillow advisories in pip-audit (weakens a security gate,
+forbidden by G.6), or testing only 3.12 while still claiming 3.10 support.
+
+**2026-12-19 — Phase 0 — `noqa: ASYNC109` on `mdc/common/timeutil.wait_event`.** Targeting 3.11
+enables ruff's suggestion to use `asyncio.timeout` instead of a `timeout` parameter. The spec fixes
+the signature `wait_event(event, timeout)`, and the helper exists precisely to avoid the
+`wait_for`/timeout-context cancellation trap (it is built on `asyncio.wait`). Reviewed; kept.

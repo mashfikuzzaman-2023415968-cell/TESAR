@@ -544,7 +544,7 @@ async def test_wait_event_returns_whether_set() -> None:
 
 
 async def test_wait_event_never_swallows_cancellation() -> None:
-    """Regression (Python 3.10 hang): cancelling a loop built on wait_event must
+    """Regression (CPython gh-86296, Python <= 3.11): cancelling a loop built on wait_event must
     always end it, whatever moment the cancellation hits."""
 
     async def loop_forever(event: asyncio.Event) -> None:
@@ -556,7 +556,7 @@ async def test_wait_event_never_swallows_cancellation() -> None:
         task = asyncio.create_task(loop_forever(event))
         await asyncio.sleep(0.001 * (i % 3))
         event.set()  # the inner wait completes...
-        task.cancel()  # ...and the cancellation arrives right after (the 3.10 trap)
+        task.cancel()  # ...and the cancellation arrives right after (the wait_for trap)
         done, _ = await asyncio.wait({task}, timeout=1.0)
         assert task in done, f"cancellation was swallowed on iteration {i}"
 

@@ -35,7 +35,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -641,7 +641,7 @@ def report(gate: Gate, failed_step: str | None) -> None:
         if failed_step is None
         else f"PHASE {gate.phase} GATE: FAIL (step {failed_step})"
     )
-    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    stamp = datetime.now(UTC).isoformat(timespec="seconds")
     GATES_DIR.mkdir(parents=True, exist_ok=True)
     (GATES_DIR / f"phase-{gate.phase}.json").write_text(
         json.dumps(

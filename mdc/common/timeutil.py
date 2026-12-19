@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 
 def monotonic() -> float:
@@ -25,10 +25,10 @@ def elapsed_since(t0: float) -> float:
 
 def wall_iso() -> str:
     """Current UTC wall-clock time as ISO-8601 with milliseconds."""
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
-async def wait_event(event: asyncio.Event, timeout: float) -> bool:
+async def wait_event(event: asyncio.Event, timeout: float) -> bool:  # noqa: ASYNC109 (spec signature; built on asyncio.wait so cancellation is never swallowed)
     """Wait until ``event`` is set or ``timeout`` seconds pass; True if it was set.
 
     Use this instead of ``asyncio.wait_for(event.wait(), timeout)`` in loops that
