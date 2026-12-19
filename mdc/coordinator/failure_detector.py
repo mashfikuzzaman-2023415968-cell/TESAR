@@ -1,4 +1,192 @@
-"""Ping loop, SUSPECT/DEAD states and per-attempt timeouts.
+"""Liveness: the PING keepalive and heartbeat summaries (spec Phase 4, pulled
+forward from Phase 5 item 1).
 
-Implemented in Phase 5 (see TESAR_BUILD_SPEC.md). Placeholder until then.
+Every ``liveness.ping_interval_s`` a ``PING{seq, t_c}`` goes to every
+connected worker. Without it an idle worker's connection would hit the
+coordinator's ``idle_read_timeout_s`` (and the worker's own read timeout) and
+drop. Each ``PONG`` updates the worker's ``last_pong_t`` and battery reading.
+
+RTT samples are timed on the coordinator's own clock: the send time of each
+``seq`` is remembered and compared with the PONG's arrival. The echoed ``t_c``
+must match what we sent; it is a consistency check only, never trusted for
+timing (a worker could otherwise fake a low RTT to attract work).
+
+Sends run concurrently, each bounded by one ping interval, so one worker that
+stops reading cannot delay the pings of every other worker (lab requirement
+R3).
+
+Console (R6): each PING and PONG is a verbose NET line; once per
+``logging.heartbeat_summary_s`` every connected worker gets one ``HEARTBEAT``
+line with ping/pong counts, RTT min/avg/max and its state.
+
+Phase 5 adds the SUSPECT/DEAD state machine and attempt timeouts here.
 """
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from mdc.common import protocol as P
+from mdc.common.config import Config
+from mdc.common.netlog import NetLog
+from mdc.common.timeutil import monotonic
+from mdc.common.validation import clamp_battery
+from mdc.coordinator.registry import Registry
+
+log = logging.getLogger(__name__)
+
+MAX_SANE_RTT_S = 600.0
+MAX_PINGS_REMEMBERED = 64  # bounded memory for seq -> send time
+ECHO_TOLERANCE_S = 1e-6  # echoed t_c must equal what we sent (JSON float round trip)
+
+
+class PingTarget(Protocol):
+    """The part of a server connection the keepalive uses."""
+
+    worker_id: str
+
+    @property
+    def peer(self) -> str:
+        """Console label of the peer."""
+        ...
+
+    async def send(self, msg: P.Message) -> int:
+        """Write one frame; return bytes written."""
+        ...
+
+
+@dataclass
+class _Window:
+    """Ping/pong counts and RTT samples since the last HEARTBEAT line."""
+
+    pings: int = 0
+    pongs: int = 0
+    rtts: list[float] = field(default_factory=list)
+
+
+class FailureDetector:
+    """Sends PINGs, records PONGs, prints heartbeat summaries."""
+
+    def __init__(
+        self,
+        config: Config,
+        registry: Registry,
+        connections: Callable[[], list[Any]],
+        netlog: NetLog | None = None,
+        clock: Callable[[], float] = monotonic,
+    ) -> None:
+        self.cfg = config
+        self.registry = registry
+        self.connections = connections  # -> PingTarget objects
+        self.netlog = netlog
+        self.clock = clock
+        self._seq = 0
+        self._ping_sent: dict[int, float] = {}
+        self._windows: dict[str, _Window] = {}
+        self._tasks: list[asyncio.Task[None]] = []
+
+    # ---------------------------------------------------------------- pongs
+
+    def on_pong(self, worker_id: str, header: dict[str, Any]) -> float | None:
+        """Record a PONG; return the RTT sample in seconds (``None`` if implausible)."""
+        now = self.clock()
+        record = self.registry.get(worker_id)
+        if record is None:
+            return None
+        record.last_pong_t = now
+        record.battery = clamp_battery(header["battery"])
+        window = self._windows.setdefault(worker_id, _Window())
+        window.pongs += 1
+        sent = self._ping_sent.get(int(header["seq"]))
+        if sent is None or abs(float(header["t_c"]) - sent) > ECHO_TOLERANCE_S:
+            return None  # unknown seq or a falsified echo: no RTT sample
+        rtt = now - sent
+        if not 0.0 <= rtt <= MAX_SANE_RTT_S:
+            return None
+        window.rtts.append(rtt)
+        return rtt
+
+    # ---------------------------------------------------------------- pings
+
+    def next_ping(self) -> P.Message:
+        """A new PING; its send time is remembered for RTT (bounded history)."""
+        self._seq += 1
+        sent = self.clock()
+        self._ping_sent[self._seq] = sent
+        while len(self._ping_sent) > MAX_PINGS_REMEMBERED:
+            self._ping_sent.pop(next(iter(self._ping_sent)))
+        return P.make_message(P.PING, seq=self._seq, t_c=sent)
+
+    async def _ping_one(self, conn: PingTarget, msg: P.Message) -> None:
+        with contextlib.suppress(OSError, P.WireError, ConnectionError, TimeoutError):
+            async with asyncio.timeout(self.cfg.liveness.ping_interval_s):
+                await conn.send(msg)
+            self._windows.setdefault(conn.worker_id, _Window()).pings += 1
+            if self.netlog is not None:
+                self.netlog.sent(conn.peer, "PING", seq=msg.header["seq"])
+
+    async def ping_all(self) -> None:
+        """One PING to every connected worker, concurrently."""
+        conns = list(self.connections())
+        if conns:
+            msg = self.next_ping()
+            await asyncio.gather(*(self._ping_one(c, msg) for c in conns))
+
+    def heartbeat_summary(self) -> int:
+        """One HEARTBEAT line per connected worker; returns how many were printed."""
+        printed = 0
+        for record in self.registry.connected():
+            window = self._windows.pop(record.worker_id, _Window())
+            if self.netlog is None:
+                continue
+            rtts = window.rtts
+            rtt = (
+                f"{min(rtts) * 1000:.0f}/{sum(rtts) / len(rtts) * 1000:.0f}/"
+                f"{max(rtts) * 1000:.0f}ms"
+                if rtts
+                else None
+            )
+            self.netlog.local(
+                record.peer(),
+                "HEARTBEAT",
+                pings=window.pings,
+                pongs=window.pongs,
+                rtt=rtt,
+                state=record.state.value,
+            )
+            printed += 1
+        return printed
+
+    # ---------------------------------------------------------------- loops
+
+    async def _ping_loop(self) -> None:
+        while True:
+            await asyncio.sleep(self.cfg.liveness.ping_interval_s)
+            await self.ping_all()
+
+    async def _summary_loop(self) -> None:
+        while True:
+            await asyncio.sleep(self.cfg.logging.heartbeat_summary_s)
+            self.heartbeat_summary()
+
+    def start(self) -> None:
+        """Start the loops."""
+        if not self._tasks:
+            self._tasks = [
+                asyncio.create_task(self._ping_loop()),
+                asyncio.create_task(self._summary_loop()),
+            ]
+
+    async def stop(self) -> None:
+        """Stop the loops."""
+        for task in self._tasks:
+            task.cancel()
+        for task in self._tasks:
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        self._tasks = []
