@@ -12,8 +12,21 @@ Enrollment and certificate commands (Phase 1, spec S.4.4):
 * ``rotate-cert --yes [--reissue-dir DIR]`` — new certificate; all join codes
   must be re-issued (written to DIR if given).
 
-Compute commands (``reference``, ``compare``, ``bench``) arrive in Phase 2 and
-``calibrate-energy`` in Phase 12.
+Compute commands (Phase 2):
+
+* ``reference --image IMG --r 2 --iters 8 --out ref.png`` — whole-image ground truth.
+* ``reference --check-hash`` — recompute the pinned reference output and print
+  ``MATCH`` or ``MISMATCH`` (exit status 0 / 1). Needs only numpy, so it runs on
+  a phone and proves the phone computes exactly what the laptop computes.
+* ``compare a.png b.png`` — "identical" or the number of differing pixels
+  (exit status 0 if identical, 1 otherwise).
+* ``bench`` — this machine's milliseconds per work unit.
+
+``calibrate-energy`` follows in Phase 12.
+
+Coordinator-only packages (PyYAML, cryptography, Pillow) are imported inside
+the commands that need them, so ``reference --check-hash`` and ``bench`` work
+on a worker device that has only numpy.
 
 Common options: ``--config FILE``, ``--set key=value`` (repeatable). The
 state directory is ``security.state_dir`` from the configuration.
@@ -25,13 +38,21 @@ import argparse
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from mdc.common.config import Config, ConfigError, load_config
-from mdc.common.credentials import JoinCode, encode_join_code, write_join_file
-from mdc.coordinator.beacon import detect_lan_ip
-from mdc.coordinator.certs import CertificateError, ensure_certificate, rotate_certificate
-from mdc.coordinator.enrollment import DeviceRegistry, EnrollmentError
-from mdc.coordinator.security_log import SecurityLog
+from mdc.common.protocol import ValidationError
+from mdc.tasks.errors import TaskError
+
+if TYPE_CHECKING:
+    from mdc.common.config import Config
+    from mdc.common.credentials import JoinCode
+    from mdc.coordinator.certs import CertInfo
+    from mdc.coordinator.enrollment import DeviceRegistry
+    from mdc.coordinator.security_log import SecurityLog
+
+# Errors a command reports as one line (EnrollmentError, ConfigError and ImageLoadError
+# are ValueErrors; CertificateError is added lazily, it needs cryptography).
+_REPORTED: tuple[type[Exception], ...] = (ValueError, OSError, ValidationError, TaskError)
 
 
 def _common(parser: argparse.ArgumentParser) -> None:
@@ -40,6 +61,8 @@ def _common(parser: argparse.ArgumentParser) -> None:
 
 
 def _endpoint(cfg: Config, args: argparse.Namespace) -> tuple[str, int]:
+    from mdc.coordinator.beacon import detect_lan_ip
+
     host = args.host or cfg.network.advertise_host or detect_lan_ip()
     port = args.port or cfg.network.tcp_port
     return host, port
@@ -48,13 +71,21 @@ def _endpoint(cfg: Config, args: argparse.Namespace) -> tuple[str, int]:
 class _Resources:
     """Lazily opened registry + security log, closed when the command ends."""
 
-    def __init__(self, cfg: Config) -> None:
-        self.cfg = cfg
+    def __init__(self, cfg: Config | None) -> None:
+        self._cfg = cfg
         self._sec_log: SecurityLog | None = None
         self._registry: DeviceRegistry | None = None
 
     @property
+    def cfg(self) -> Config:
+        if self._cfg is None:
+            raise RuntimeError("this command needs a configuration")
+        return self._cfg
+
+    @property
     def security_log(self) -> SecurityLog:
+        from mdc.coordinator.security_log import SecurityLog
+
         if self._sec_log is None:
             self._sec_log = SecurityLog.for_state_dir(
                 self.cfg.security.state_dir, self.cfg.security.security_log
@@ -63,6 +94,8 @@ class _Resources:
 
     @property
     def registry(self) -> DeviceRegistry:
+        from mdc.coordinator.enrollment import DeviceRegistry
+
         if self._registry is None:
             self._registry = DeviceRegistry(self.cfg.security.state_dir, self.security_log)
         return self._registry
@@ -72,9 +105,17 @@ class _Resources:
             self._sec_log.close()
 
 
+def _certificate(cfg: Config) -> CertInfo:
+    from mdc.coordinator.certs import ensure_certificate
+
+    return ensure_certificate(cfg.security.state_dir, cfg.security.cert_days)
+
+
 def _print_qr(code: JoinCode) -> None:
+    from mdc.common.credentials import encode_join_code
+
     try:
-        import qrcode  # noqa: PLC0415 - optional dependency
+        import qrcode  # optional dependency
     except ImportError:
         raise SystemExit("--qr needs the optional 'qrcode' package (pip install qrcode)") from None
     qr = qrcode.QRCode(border=1)
@@ -83,6 +124,8 @@ def _print_qr(code: JoinCode) -> None:
 
 
 def _write_or_show(code: JoinCode, out: str | None, qr: bool) -> None:
+    from mdc.common.credentials import write_join_file
+
     if qr:
         _print_qr(code)
         print("Scan this QR code on the phone; keep it private (it contains a secret).")
@@ -94,7 +137,7 @@ def _write_or_show(code: JoinCode, out: str | None, qr: bool) -> None:
 def cmd_enroll(res: _Resources, args: argparse.Namespace) -> int:
     """Enroll a new device."""
     cfg = res.cfg
-    cert = ensure_certificate(cfg.security.state_dir, cfg.security.cert_days)
+    cert = _certificate(cfg)
     host, port = _endpoint(cfg, args)
     registry = res.registry
     code = registry.enroll(args.name, host, port, cert.fingerprint)
@@ -117,7 +160,7 @@ def cmd_revoke(res: _Resources, args: argparse.Namespace) -> int:
 def cmd_rotate_secret(res: _Resources, args: argparse.Namespace) -> int:
     """Give a device a new secret."""
     cfg = res.cfg
-    cert = ensure_certificate(cfg.security.state_dir, cfg.security.cert_days)
+    cert = _certificate(cfg)
     host, port = _endpoint(cfg, args)
     registry = res.registry
     code = registry.rotate_secret(args.name, host, port, cert.fingerprint)
@@ -146,7 +189,7 @@ def cmd_list_devices(res: _Resources, args: argparse.Namespace) -> int:
 def cmd_show_fingerprint(res: _Resources, args: argparse.Namespace) -> int:
     """Print the coordinator certificate fingerprint."""
     cfg = res.cfg
-    cert = ensure_certificate(cfg.security.state_dir, cfg.security.cert_days)
+    cert = _certificate(cfg)
     print(cert.fingerprint)
     return 0
 
@@ -160,6 +203,9 @@ def cmd_rotate_cert(res: _Resources, args: argparse.Namespace) -> int:
             "working and must be re-issued. Re-run with --yes to proceed."
         )
         return 2
+    from mdc.common.credentials import write_join_file
+    from mdc.coordinator.certs import rotate_certificate
+
     cert = rotate_certificate(cfg.security.state_dir, cfg.security.cert_days)
     registry = res.registry
     res.security_log.emit("certificate_rotated", fingerprint=cert.fingerprint)
@@ -172,6 +218,58 @@ def cmd_rotate_cert(res: _Resources, args: argparse.Namespace) -> int:
             print(f"Re-issued {path}")
     else:
         print("Re-issue join codes with: python -m mdc.cli rotate-cert ... --reissue-dir DIR")
+    return 0
+
+
+def cmd_reference(res: _Resources, args: argparse.Namespace) -> int:
+    """Render the whole-image reference, or check the pinned reference hash."""
+    from mdc.tasks import image_pipeline as ip
+
+    if args.check_hash:
+        matches, actual = ip.reference_check()
+        if matches:
+            print(f"MATCH {actual}")
+            return 0
+        print(f"MISMATCH expected {ip.REFERENCE_CHECK_SHA256} got {actual}")
+        return 1
+    if not args.image or not args.out:
+        print("error: reference needs --image and --out (or --check-hash)", file=sys.stderr)
+        return 2
+    from mdc.coordinator.job_builder import load_image, save_image, task_limits
+
+    image = load_image(args.image)
+    out = ip.reference(image, args.r, args.iters, task_limits(res.cfg))
+    path = save_image(args.out, out)
+    print(
+        f"Reference {image.shape[1]}x{image.shape[0]} (r={args.r}, iters={args.iters}) "
+        f"written to {path}"
+    )
+    return 0
+
+
+def cmd_compare(res: _Resources, args: argparse.Namespace) -> int:
+    """Compare two images pixel by pixel."""
+    import numpy as np
+
+    from mdc.coordinator.job_builder import load_image
+
+    a, b = load_image(args.a), load_image(args.b)
+    if a.shape != b.shape:
+        print(f"different shapes: {a.shape[1]}x{a.shape[0]} vs {b.shape[1]}x{b.shape[0]}")
+        return 1
+    differing = int(np.count_nonzero(a != b))
+    if differing == 0:
+        print("identical")
+        return 0
+    print(f"{differing} differing pixels ({100.0 * differing / a.size:.4f} %)")
+    return 1
+
+
+def cmd_bench(res: _Resources, args: argparse.Namespace) -> int:
+    """Print this machine's speed score."""
+    from mdc.tasks.benchmark import run_benchmark
+
+    print(f"{run_benchmark(args.runs):.4f} ms per work unit")
     return 0
 
 
@@ -203,6 +301,19 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("rotate-cert", "replace the TLS certificate", endpoint=True)
     p.add_argument("--yes", action="store_true", help="confirm")
     p.add_argument("--reissue-dir", default=None, help="write new join files here")
+    p = add("reference", "render the whole-image reference")
+    p.add_argument("--image", default=None)
+    p.add_argument("--r", type=int, default=2, help="blur radius")
+    p.add_argument("--iters", type=int, default=8, help="blur iterations")
+    p.add_argument("--out", default=None)
+    p.add_argument(
+        "--check-hash", action="store_true", help="verify the pinned reference output (numpy only)"
+    )
+    p = add("compare", "compare two images pixel by pixel")
+    p.add_argument("a")
+    p.add_argument("b")
+    p = add("bench", "measure this machine's ms per work unit")
+    p.add_argument("--runs", type=int, default=5)
     return parser
 
 
@@ -213,30 +324,50 @@ COMMANDS: dict[str, Callable[[_Resources, argparse.Namespace], int]] = {
     "list-devices": cmd_list_devices,
     "show-fingerprint": cmd_show_fingerprint,
     "rotate-cert": cmd_rotate_cert,
+    "reference": cmd_reference,
+    "compare": cmd_compare,
+    "bench": cmd_bench,
 }
+# Commands that run without loading the YAML configuration (no PyYAML needed).
+NO_CONFIG = frozenset({"bench"})
+
+
+def _needs_config(args: argparse.Namespace) -> bool:
+    if args.command in NO_CONFIG:
+        return bool(args.config or args.overrides)
+    return not (args.command == "reference" and args.check_hash)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point. Errors are reported as one line, without tracebacks."""
     args = build_parser().parse_args(argv)
-    try:
-        cfg = load_config(args.config, args.overrides)
-    except ConfigError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
+    cfg: Config | None = None
+    if _needs_config(args):
+        from mdc.common.config import ConfigError, load_config
+
+        try:
+            cfg = load_config(args.config, args.overrides)
+        except ConfigError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+    reported = _REPORTED + _lazy_errors()
     resources = _Resources(cfg)
     try:
         return COMMANDS[args.command](resources, args)
-    except (
-        EnrollmentError,
-        CertificateError,
-        ValueError,
-        OSError,
-    ) as exc:
+    except reported as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     finally:
         resources.close()
+
+
+def _lazy_errors() -> tuple[type[Exception], ...]:
+    """Error types from modules that may be missing on a worker device."""
+    try:
+        from mdc.coordinator.certs import CertificateError
+    except ImportError:  # no cryptography: certificate commands cannot run anyway
+        return ()
+    return (CertificateError,)
 
 
 if __name__ == "__main__":
