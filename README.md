@@ -46,6 +46,15 @@ python scripts/make_test_images.py
 python scripts/phase_gate.py --phase "$(cat .phase)"
 ```
 
+Enrolling devices (available from Phase 1; the join file is the phone's credential, keep it private):
+
+```bash
+python -m mdc.cli enroll --name phone-a        # writes ./phone-a.join (mode 0600)
+python -m mdc.cli list-devices                 # never prints secrets
+python -m mdc.cli show-fingerprint             # the pinned certificate fingerprint
+python -m mdc.cli revoke --name phone-a        # its secret stops working at once
+```
+
 ## Development
 
 - Specification: `TESAR_BUILD_SPEC.md` (single source of truth).

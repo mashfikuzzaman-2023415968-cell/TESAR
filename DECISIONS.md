@@ -88,3 +88,13 @@ forbidden by G.6), or testing only 3.12 while still claiming 3.10 support.
 enables ruff's suggestion to use `asyncio.timeout` instead of a `timeout` parameter. The spec fixes
 the signature `wait_event(event, timeout)`, and the helper exists precisely to avoid the
 `wait_for`/timeout-context cancellation trap (it is built on `asyncio.wait`). Reviewed; kept.
+
+**2026-12-19 — Phase 1 — `noqa: ASYNC109` on `mdc/common/tls.connect_pinned`.** The spec fixes the
+signature `connect_pinned(host, port, fp, timeout)`: one deadline covers TCP connect, TLS and the
+pin check, and callers (worker reconnect loop, tests, gate) pass a single number. Internally it
+uses `asyncio.timeout` (never `wait_for`, which can swallow a cancellation on 3.11). Reviewed; kept.
+
+**2026-12-19 — Phase 1 — Spec example `WELCOME … auth=ok` changed to `verified=ok`.** The spec's own
+redaction rule (a key named exactly `auth`, or with a `proof`/`token`/`secret` component, is
+secret) masks such NET fields to `***`, so the example line could never be printed as shown. The
+example and a note in spec 6.5 now use `verified=ok`; redaction is unchanged.

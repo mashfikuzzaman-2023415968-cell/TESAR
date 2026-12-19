@@ -28,3 +28,27 @@ Run one layer: `python -m pytest -m security`. Run everything except slow layers
 - `tests/test_requirements_compliance.py` — R1/R2/R6 static checks on the tree, every rule fires.
 - `tests/security/test_sec_static.py`, `tests/security/test_sec_config.py` — scanners, bandit,
   insecure configuration combinations, state-directory permissions.
+
+## Phase 1
+
+- `tests/test_protocol.py` — round trip of every message type, byte-by-byte delivery, 10 MB over
+  an in-memory stream and over real loopback TCP, frame limits checked after 12 bytes, strict JSON
+  (NaN, Infinity, `1e999`, duplicate keys, huge integers, deep nesting), array packing, tampered
+  payloads, decompression bomb with bounded memory.
+- `tests/test_auth.py` — MAC construction, wrong secret/id/fingerprint, swapped nonces, domain
+  separation.
+- `tests/test_lan_ip.py` — detection order, unusable addresses, loopback fallback warning, the
+  `LAN_IP` NET line at each level, the address written into join codes.
+- `tests/security/test_sec_tls.py` — pin ok, wrong pin aborts before application data, impostor
+  certificate, plaintext client, TLS < 1.2 refused, TLS timeout.
+- `tests/security/test_sec_auth.py` — mutual authentication over real TLS, replay, reflection,
+  wrong fingerprint, unknown/revoked/rotated devices, rogue coordinator, non-HELLO first message.
+- `tests/security/test_sec_enrollment.py` — registry permissions, atomic writes, lock file,
+  revoke/rotate, list hides secrets, tampered/oversize join codes, loose join-file permissions,
+  certificates, the enrollment CLI.
+- `tests/security/test_sec_validation.py` — every message schema, ids, arrays, task parameters,
+  result validators, clamping.
+- `tests/security/test_sec_secrets.py` — redaction by name components, join codes and PEM keys
+  masked, LogRecordFactory catches records sent to foreign handlers, security log rules.
+- `tests/property/test_fuzz_protocol.py`, `tests/property/test_fuzz_validation.py` — random bytes
+  only ever raise the declared error types, never hang, peak memory bounded.

@@ -703,7 +703,7 @@ Examples:
 2026-12-19 14:03:20.010  NET  coord        →  255.255.255.255:50000 BEACON        modes=broadcast,multicast every=1.0s
 2026-12-19 14:03:22.415  NET  coord        ↔  192.168.0.23:51544    ACCEPT        conns=2/64 per_ip=1/8
 2026-12-19 14:03:22.471  NET  coord        ←  phone-a@192.168.0.23  HELLO         slots=1 class=phone bench=3.1ms/u battery=87%
-2026-12-19 14:03:22.481  NET  coord        →  phone-a@192.168.0.23  WELCOME       session=s_9f2c auth=ok rtt=12ms
+2026-12-19 14:03:22.481  NET  coord        →  phone-a@192.168.0.23  WELCOME       session=s_9f2c verified=ok rtt=12ms
 2026-12-19 14:03:25.902  NET  coord        →  phone-a@192.168.0.23  TASK_ASSIGN   attempt=a_71 tiles=4 bytes=88.0KB purpose=primary timeout=6.2s
 2026-12-19 14:03:27.330  NET  coord        ←  phone-a@192.168.0.23  TASK_RESULT   attempt=a_71 status=ok compute=1210ms total=1428ms bytes=64.1KB
 2026-12-19 14:03:32.000  NET  coord        ·  phone-a@192.168.0.23  HEARTBEAT     pings=10 pongs=10 rtt=11/14/19ms state=ACTIVE
@@ -747,7 +747,7 @@ Examples:
 - `NetLog(role, level, color, stream=sys.stderr, clock=...)` with one method per arrow kind (`sent`, `received`, `conn`, `local`) taking `peer`, `event`, `**fields`. It writes through a dedicated `logging.Logger("mdc.net")` with its own handler and formatter (so `--log-level` for general logs and `--net-log` are independent), and also to the rotating log file when one is configured.
 - Colour (ANSI) only when `color == "always"` or (`auto` and the stream is a TTY and `NO_COLOR` is unset): green for successful handshakes/results, yellow for warnings, red for failures, dim for heartbeats. No third-party colour library.
 - Throttling: identical warning lines from the same peer are collapsed (`(repeated 37× in 10 s)`) so a flood cannot spam the console; the summary line is printed when the burst ends.
-- Fields pass through `redact.py` and `safe_names.sanitize_for_log`; payload bytes are never printed.
+- Fields pass through `redact.py` and `safe_names.sanitize_for_log`; payload bytes are never printed. Because of that, a NET field must never be **named** like a secret (`auth`, `proof`, `token`, `secret`, `*_key`, … are masked to `***` whatever their value): report a successful check as `verified=ok`, not `auth=ok` or `proof=ok`.
 - CLI: coordinator and worker accept `--net-log quiet|normal|verbose` (overrides `logging.console_net`) and `--no-color`.
 - `NetLog` is used by every module that touches a socket from the phase it is built in (protocol helpers stay free of logging; the callers log). `tests/helpers/netlog_capture.py` parses captured console output into `(timestamp, role, arrow, peer, event, fields)` tuples so tests can assert on them.
 

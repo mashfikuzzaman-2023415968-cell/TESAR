@@ -382,7 +382,7 @@ def step_critical_coverage(gate: Gate) -> str:
     """Per-module line coverage >= 95 % for security-critical modules."""
     due = {m: p for m, p in SECURITY_CRITICAL_COVERAGE.items() if p <= gate.phase}
     if not due:
-        raise StepSkipped("no security-critical module due yet (first ones in Phase 1)")
+        raise StepSkipped("no security-critical module due yet")
     if not gate.coverage_json.exists():
         raise StepFailed("coverage.json missing (unit step did not run)")
     files = json.loads(gate.coverage_json.read_text())["files"]
@@ -539,8 +539,83 @@ def check_p0(gate: Gate) -> str:
     return "config ok; 4 images; state dir 0700 / files 0600; NetLog format ok"
 
 
+def check_p1(gate: Gate) -> str:
+    """P1: temp cert; enroll a device; join-code round trip; TLS pin ok / wrong pin fails.
+
+    The test server records every byte it receives, so the wrong-pin case proves that
+    no application byte left the client (spec S.3.4)."""
+    import asyncio  # noqa: PLC0415
+
+    _import_repo()
+    from mdc.common import tls  # noqa: PLC0415
+    from mdc.common.credentials import (  # noqa: PLC0415
+        decode_join_code,
+        encode_join_code,
+        read_join_file,
+        write_join_file,
+    )
+    from mdc.coordinator.certs import generate_certificate  # noqa: PLC0415
+    from mdc.coordinator.enrollment import DeviceRegistry  # noqa: PLC0415
+
+    probe = b"gate-probe"
+
+    async def handshake(cert_path: Path, key_path: Path, pin: str) -> tuple[bool, bytes]:
+        received = bytearray()
+        done = asyncio.Event()
+
+        async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            try:
+                async with asyncio.timeout(5):
+                    received.extend(await reader.read(len(probe)))
+            except (OSError, TimeoutError):
+                pass
+            finally:
+                writer.close()
+                done.set()
+
+        server = await asyncio.start_server(
+            handle, "127.0.0.1", 0, ssl=tls.server_context(cert_path, key_path)
+        )
+        port = server.sockets[0].getsockname()[1]
+        try:
+            try:
+                _, writer = await tls.connect_pinned("127.0.0.1", port, pin, 5)
+            except tls.PinMismatchError:
+                pinned = False
+            else:
+                pinned = True
+                writer.write(probe)
+                await writer.drain()
+                writer.close()
+            async with asyncio.timeout(5):
+                await done.wait()
+        finally:
+            server.close()
+            await server.wait_closed()
+        return pinned, bytes(received)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        state = Path(tmp) / "state"
+        cert = generate_certificate(state, 30)
+        code = DeviceRegistry(state).enroll("gate-check", "127.0.0.1", 50010, cert.fingerprint)
+        if decode_join_code(encode_join_code(code)) != code:
+            raise StepFailed("join code round trip changed the code")
+        if read_join_file(write_join_file(Path(tmp) / "gate.join", code)) != code:
+            raise StepFailed("join file round trip changed the code")
+        ok, data = asyncio.run(handshake(cert.cert_path, cert.key_path, cert.fingerprint))
+        if not ok or data != probe:
+            raise StepFailed("TLS handshake with the correct pin did not carry data")
+        ok, data = asyncio.run(handshake(cert.cert_path, cert.key_path, "sha256:" + "0" * 64))
+        if ok:
+            raise StepFailed("TLS handshake with a WRONG pin succeeded")
+        if data:
+            raise StepFailed(f"wrong pin: server received {len(data)} application byte(s)")
+    return "cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent"
+
+
 PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     0: check_p0,
+    1: check_p1,
 }
 
 
