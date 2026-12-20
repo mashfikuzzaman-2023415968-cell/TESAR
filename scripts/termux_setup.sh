@@ -1,4 +1,11 @@
 #!/bin/sh
-# Run inside Termux to install the worker's dependencies.
-# Implemented in Phase 12 (see TESAR_BUILD_SPEC.md). Placeholder until then.
-exit 0
+# Run inside Termux on the phone, from the unzipped worker folder: installs what a worker needs
+# (Python and numpy only) and keeps the CPU awake while the worker runs.
+set -e
+pkg update -y && pkg upgrade -y
+pkg install -y python python-numpy termux-api unzip
+termux-wake-lock            # keep CPU awake while worker runs
+set +e                      # the battery check is informative only
+echo "Install the Termux:API app (F-Droid) if termux-battery-status fails"
+termux-battery-status || true
+echo "Next: python -m mdc.worker --diag --join-file phone-a.join"

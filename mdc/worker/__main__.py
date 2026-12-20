@@ -82,6 +82,9 @@ def parse_hostport(text: str) -> tuple[str, int]:
     return host.strip("[]"), port
 
 
+CONNECT_HELP = "(firewall? wrong address? client isolation on the WiFi?)"
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The worker's argument parser."""
     p = argparse.ArgumentParser(prog="python -m mdc.worker", description="TESAR-Live worker")
@@ -238,6 +241,37 @@ def build_faults(args: argparse.Namespace) -> tuple[FaultInjector, Shaper]:
     return injector, shaper
 
 
+async def _diag_tls(host: str, port: int, fp: str) -> None:
+    """TLS connect and pin check (with a join file)."""
+    print(f"  connect:   TLS to {host}:{port} ...")
+    try:
+        _, writer = await connect_pinned(host, port, fp, 5.0)
+    except PinMismatchError:
+        print("             TLS ok but the certificate does NOT match the pinned fingerprint")
+    except (OSError, TimeoutError) as exc:
+        print(f"             failed: {type(exc).__name__}: {exc} {CONNECT_HELP}")
+    else:
+        print("             ok: TLS handshake done and certificate pin matches")
+        writer.close()
+        with contextlib.suppress(Exception):
+            await writer.wait_closed()
+
+
+async def _diag_tcp(host: str, port: int) -> None:
+    """Plain TCP connect (no join file, so no pin to check): is the port reachable at all?"""
+    print(f"  connect:   TCP to {host}:{port} (no join file: pin not checked) ...")
+    try:
+        async with asyncio.timeout(5.0):
+            _, writer = await asyncio.open_connection(host, port)
+    except (OSError, TimeoutError) as exc:
+        print(f"             failed: {type(exc).__name__}: {exc} {CONNECT_HELP}")
+    else:
+        print("             ok: the port is reachable")
+        writer.close()
+        with contextlib.suppress(Exception):
+            await writer.wait_closed()
+
+
 async def run_diag(args: argparse.Namespace, join: JoinCode | None) -> int:
     """Print diagnostics (no secrets) and exit."""
     from mdc.tasks.benchmark import run_benchmark  # noqa: PLC0415
@@ -259,37 +293,33 @@ async def run_diag(args: argparse.Namespace, join: JoinCode | None) -> int:
     )
     print(f"  battery:   {type(battery).__name__} -> {battery.read()}")
     print(f"  benchmark: {run_benchmark():.3f} ms per work unit")
-    if join is not None:
-        print(f"  beacon:    listening {args.diag_listen_s:.0f} s on UDP {args.discovery_port} ...")
-        try:
-            beacon = await listen_for_beacon(
-                join.fp, args.discovery_port, args.multicast_group or None, args.diag_listen_s
-            )
-        except OSError as exc:
-            print(f"             cannot listen: {exc}")
+    print(f"  beacon:    listening {args.diag_listen_s:.0f} s on UDP {args.discovery_port} ...")
+    try:
+        # Without a join file there is no pin to check: any coordinator's beacon is reported.
+        beacon = await listen_for_beacon(
+            join.fp if join is not None else None,
+            args.discovery_port,
+            args.multicast_group or None,
+            args.diag_listen_s,
+        )
+    except OSError as exc:
+        print(f"             cannot listen: {exc}")
+    else:
+        if beacon is None:
+            print(f"             none. {NO_BEACON_HELP}")
+        elif join is not None:
+            print(f"             heard {beacon.host}:{beacon.port} (fingerprint matches the pin)")
         else:
             print(
-                f"             heard {beacon.host}:{beacon.port}"
-                if beacon
-                else f"             none. {NO_BEACON_HELP}"
+                f"             heard {beacon.host}:{beacon.port} fp={beacon.fp} "
+                "(not checked: no join file)"
             )
-    if args.coordinator and join is not None:
+    if args.coordinator:
         host, port = parse_hostport(args.coordinator)
-        print(f"  connect:   TLS to {host}:{port} ...")
-        try:
-            _, writer = await connect_pinned(host, port, join.fp, 5.0)
-        except PinMismatchError:
-            print("             TLS ok but the certificate does NOT match the pinned fingerprint")
-        except (OSError, TimeoutError) as exc:
-            print(
-                f"             failed: {type(exc).__name__}: {exc} "
-                "(firewall? wrong address? client isolation on the WiFi?)"
-            )
+        if join is not None:
+            await _diag_tls(host, port, join.fp)
         else:
-            print("             ok: TLS handshake done and certificate pin matches")
-            writer.close()
-            with contextlib.suppress(Exception):
-                await writer.wait_closed()
+            await _diag_tcp(host, port)
     return 0
 
 
