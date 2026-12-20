@@ -46,17 +46,26 @@ from typing import Any, Protocol
 
 from mdc.common.config import Config
 from mdc.coordinator.job import RUNNABLE, Job, TaskNode
+from mdc.coordinator.reputation import task_reliability
 from mdc.tasks.base import compute_seconds
 
 
 @dataclass(frozen=True)
 class Assignment:
-    """Send ``task_ids`` (one chunk) to ``worker_id``."""
+    """Send ``task_ids`` (one chunk) to ``worker_id``.
+
+    ``cost`` is the policy's score for this choice when it has a cost model
+    (``tesar``, Phase 9); ``None`` otherwise, never a made-up number. For a
+    replica, ``group_reliability`` is the combined reliability of the copies planned
+    before it (the reason it was added: it is below ``reliability_target``).
+    """
 
     task_ids: tuple[str, ...]
     worker_id: str
     purpose: str = "primary"
     predicted_s: float | None = None
+    cost: float | None = None
+    group_reliability: float | None = None
 
 
 @dataclass
@@ -99,6 +108,9 @@ class SchedulingContext:
     blocked: set[str] = field(default_factory=set)
     # kind -> (wire/raw ratio of inputs, of outputs), from the network estimator.
     compression: dict[str, tuple[float, float]] = field(default_factory=dict)
+    # The trusted local worker's view even when it is busy or restarting (Phase 9:
+    # TESAR normalizes time by the local execution time, T_loc). None without one.
+    local_view: WorkerView | None = None
     _wire_cache: dict[tuple[str, ...], tuple[float, float]] = field(
         default_factory=dict, repr=False
     )
@@ -168,6 +180,32 @@ class SchedulingContext:
             + self.compute_s(task_ids, worker)
         )
 
+    def reliability(
+        self, task_ids: list[str] | tuple[str, ...], worker: WorkerView, predicted_s: float
+    ) -> float:
+        """``R(chunk, d) = rep * exp(-λ * predicted_s)`` (0.9999 for the trusted local worker).
+
+        Battery eligibility is not checked here: the scheduler only puts eligible
+        workers into the context (R = 0 means "never offered", spec Phase 7).
+        """
+        del task_ids  # R depends on the chunk only through its predicted time
+        return task_reliability(
+            worker.rep, worker.failure_rate_per_s, predicted_s, worker.trusted, True
+        )
+
+    def local_compute_s(self, task_ids: list[str] | tuple[str, ...]) -> float:
+        """Compute time of a chunk on the local device, no transfer (TESAR's ``T_loc``).
+
+        Uses the trusted local worker's measured speed even when it is busy; without
+        a local worker, the mean benchmark of the eligible workers stands in (only
+        ratios of times matter in the TESAR cost).
+        """
+        if self.local_view is not None:
+            return self.compute_s(task_ids, self.local_view)
+        benches = [w.bench_ms_per_unit for w in self.workers] or [1.0]
+        mean = sum(benches) / len(benches)
+        return chunk_compute_s(self.job, task_ids, lambda _kind: mean)
+
     def energy_j(self, task_ids: list[str] | tuple[str, ...], worker: WorkerView) -> float:
         """Predicted energy of a chunk on ``worker``: ``p_compute*compute + p_tx*transfer``."""
         return worker.p_compute_w * self.compute_s(
@@ -184,6 +222,46 @@ class SchedulingContext:
         if math.isinf(worker.energy_headroom_j):
             return True
         return already_j + self.energy_j(task_ids, worker) <= worker.energy_headroom_j + 1e-9
+
+
+@dataclass
+class RoundLedger:
+    """Per-round bookkeeping a greedy policy keeps while it decides.
+
+    ``free`` slots and ``given_j`` energy per worker shrink as the round hands
+    out work, and each decision adds its predicted time to the worker's queue
+    (``WorkerView.inflight_remaining_s``), so later decisions in the same round
+    see the extra load. The scheduler re-checks everything anyway; this only
+    keeps the policy's own choices consistent.
+    """
+
+    free: dict[str, int]
+    given_j: dict[str, float]
+
+    @classmethod
+    def for_workers(cls, workers: list[WorkerView]) -> RoundLedger:
+        """Start a round with each worker's free capacity and no energy given yet."""
+        return cls({w.worker_id: w.free for w in workers}, {w.worker_id: 0.0 for w in workers})
+
+    def can_take(
+        self, ctx: SchedulingContext, worker: WorkerView, task_ids: list[str] | tuple[str, ...]
+    ) -> bool:
+        """Free capacity left and the chunk is affordable on top of this round's energy."""
+        return self.free[worker.worker_id] > 0 and ctx.affordable(
+            task_ids, worker, self.given_j[worker.worker_id]
+        )
+
+    def take(
+        self,
+        ctx: SchedulingContext,
+        worker: WorkerView,
+        task_ids: list[str] | tuple[str, ...],
+        predicted_s: float,
+    ) -> None:
+        """Record a decision: one slot, its energy and its predicted time."""
+        self.free[worker.worker_id] -= 1
+        self.given_j[worker.worker_id] += ctx.energy_j(task_ids, worker)
+        worker.inflight_remaining_s += predicted_s
 
 
 def chunk_compute_s(
