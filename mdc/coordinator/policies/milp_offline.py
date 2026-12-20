@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import argparse
 import importlib
-import json
 import math
 import sys
 from collections.abc import Sequence
@@ -51,6 +50,7 @@ from pathlib import Path
 from typing import Any
 
 from mdc.common.config import EnergyConfig
+from mdc.common.protocol import ProtocolError, strict_json_loads
 from mdc.coordinator.energy import budget_for, task_energy_j
 from mdc.coordinator.policies.tesar import tesar_cost
 from mdc.coordinator.reputation import battery_eligible, task_reliability
@@ -392,11 +392,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("pulp is not installed: pip install pulp highspy (optional coordinator extra)")
         return EXIT_NO_PULP
     try:
-        snapshot = json.loads(args.snapshot.read_text())
+        snapshot = strict_json_loads(args.snapshot.read_bytes())
         inst = load_instance(snapshot, args.alpha, args.kappa, args.max_tasks)
         greedy = score(inst, greedy_assignment(inst))
         optimum, status = solve_milp(inst, pulp, args.time_limit_s)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ProtocolError, ValueError, KeyError, TypeError) as exc:
         print(f"error: {exc}")
         return EXIT_BAD_INPUT
     best = score(inst, optimum)
