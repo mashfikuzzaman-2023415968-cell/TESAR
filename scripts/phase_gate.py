@@ -1176,6 +1176,100 @@ def check_p10(gate: Gate) -> str:
     )
 
 
+def check_p11(gate: Gate) -> str:
+    """P11: start the dashboard on a free port (fake backend) and check it with the
+    raw-socket client from ``tests/helpers/http_client.py`` (never http.client/urllib):
+    security headers present, 401 without a session, 403 without the CSRF header,
+    403 on a foreign Origin, 400 on a foreign Host, websocket upgrade refused without
+    a session and accepted with session + Origin, first message a snapshot."""
+    import asyncio  # noqa: PLC0415
+
+    _import_repo()
+    from tests.helpers.dashboard import (  # noqa: PLC0415
+        login,
+        post_json,
+        running_dashboard,
+    )
+    from tests.helpers.http_client import WsClient, request  # noqa: PLC0415
+
+    job = {
+        "policy": "tesar",
+        "alpha": 0.5,
+        "image": "test_512.png",
+        "blur_iterations": 4,
+        "verification": True,
+        "adaptive": True,
+    }
+    header_names = (
+        "content-security-policy",
+        "x-content-type-options",
+        "x-frame-options",
+        "referrer-policy",
+        "cross-origin-opener-policy",
+    )
+
+    async def probe(state: Path) -> list[str]:
+        notes: list[str] = []
+        async with running_dashboard(state) as fx:
+            login_page = await request(fx.port, "GET", "/login")
+            missing = [h for h in header_names if login_page.header(h) is None]
+            if missing:
+                raise StepFailed(f"security headers missing: {missing}")
+            csp = login_page.header("content-security-policy") or ""
+            if "unsafe-inline" in csp:
+                raise StepFailed("CSP allows unsafe-inline")
+            notes.append("headers ok")
+            if (await request(fx.port, "GET", "/api/state")).status != 401:  # noqa: PLR2004
+                raise StepFailed("/api/state without a session was not 401")
+            notes.append("401 without session")
+            cookie, csrf = await login(fx)
+            no_csrf = await post_json(fx, "/api/job/start", job, cookie, None)
+            if no_csrf.status != 403:  # noqa: PLR2004
+                raise StepFailed(f"job start without CSRF header -> {no_csrf.status}, not 403")
+            notes.append("403 without CSRF")
+            foreign = await request(
+                fx.port,
+                "POST",
+                "/api/job/start",
+                headers={
+                    "Cookie": f"mdc_session={cookie}",
+                    "X-MDC-CSRF": csrf,
+                    "Origin": "http://evil.example",
+                    "Content-Type": "application/json",
+                },
+                body=json.dumps(job).encode(),
+            )
+            if foreign.status != 403:  # noqa: PLR2004
+                raise StepFailed(f"foreign Origin -> {foreign.status}, not 403")
+            notes.append("403 foreign Origin")
+            host = await request(fx.port, "GET", "/healthz", host="evil.example")
+            if host.status != 400:  # noqa: PLR2004
+                raise StepFailed(f"foreign Host -> {host.status}, not 400")
+            notes.append("400 foreign Host")
+            refused, ws = await WsClient.connect(fx.port, cookie=None)
+            if refused.status == 101 or ws is not None:  # noqa: PLR2004
+                raise StepFailed("websocket upgrade accepted without a session")
+            accepted, ws = await WsClient.connect(fx.port, cookie=cookie)
+            if accepted.status != 101 or ws is None:  # noqa: PLR2004
+                raise StepFailed(f"websocket with session + Origin -> {accepted.status}")
+            try:
+                first = await ws.recv_json()
+            finally:
+                await ws.close()
+            if first.get("kind") != "snapshot":
+                raise StepFailed(f"first websocket message is {first.get('kind')!r}")
+            notes.append("ws refused without session, snapshot first with session")
+            if fx.backend.jobs:
+                raise StepFailed("a refused request started a job")
+        return notes
+
+    with tempfile.TemporaryDirectory() as tmp:
+        state = Path(tmp) / "state"
+        state.mkdir(mode=0o700)
+        notes = asyncio.run(probe(state))
+    return "dashboard on a free port: " + "; ".join(notes)
+
+
 PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     0: check_p0,
     1: check_p1,
@@ -1188,6 +1282,7 @@ PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     8: check_p8,
     9: check_p9,
     10: check_p10,
+    11: check_p11,
 }
 
 
