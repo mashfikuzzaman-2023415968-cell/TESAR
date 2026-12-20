@@ -385,13 +385,35 @@ it is an administrative surface. It is served by our own HTTP/1.1 and WebSocket 
 * **Errors.** A handler exception is a generic 500 `{"error":"internal"}`; the traceback goes to
   the log only.
 
+## Phase 12 controls (in place): getting code and credentials onto phones
+
+* **Code and credentials travel separately.** Only the worker zip is served over plain HTTP, and
+  only while a phone downloads it. Join codes go to the phone by scanning the ASCII QR code on the
+  laptop screen (`enroll --qr`) or over USB (`adb push`), never over the network, and are stored
+  with mode 0600 (`chmod 600` in the instructions; the worker refuses looser permissions).
+* **The zip cannot carry secrets.** `package_worker.py` refuses to build if any file is named like
+  a credential (`*.join`, `devices.json`, `admin_token`, `*.pem`, `*.key`) or contains a join-code
+  value or a PEM private key; the gate (P12) scans the built zip again. Coordinator and dashboard
+  code are not in it at all.
+* **Integrity of the download.** The zip is deterministic, so the SHA-256 printed on the laptop is
+  the one `sha256sum -c` checks on the phone; a tampered download fails the check. (The hash
+  travels next to the zip, so it protects against corruption and against a tampering attacker
+  only when it is compared with the value shown on the laptop screen, as the guide says.)
+* **Diagnostics print no secrets.** Worker `--diag` shows identity, fingerprint and address,
+  never the device secret; coordinator `--diag` touches only the certificate and never reads the
+  device registry or the dashboard token. Tests run both against real credentials and search the
+  output for every encoding of the secret, the join code, the key and the token.
+* **Manual addressing stays safe.** `--coordinator IP:PORT` (when discovery fails) still checks
+  the pinned fingerprint, so a wrong or hostile address cannot impersonate the coordinator.
+* **Revocation of a lost phone** (`cli revoke`) closes its session at once (Phase 4); the guide
+  names it in the steps and in the checklist.
+
 ## Controls still to come (spec S.12)
 
 | Phase | Controls | Tests |
 |---|---|---|
 | 2 | Kernels enforce `max_task_params` even when called directly; result schema validators | task-parameter and json-result validation tests |
 | 9 | Clamping of self-reported values in the policies; bounded queues | hostile-value tests in each module |
-| 12 | Worker package without secrets, QR enrollment, published zip hash, `--diag` never prints secrets | packaging tests |
 | 14 | Final review against the threat model; `SECURITY.md`; soak test | full gate ×3, soak |
 
 ## Residual risks
