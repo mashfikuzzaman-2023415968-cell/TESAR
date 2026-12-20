@@ -28,11 +28,19 @@ With ``chunking.adaptive: false`` every worker gets ``fixed_chunk_tiles``.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 from mdc.coordinator.job import TaskNode
 from mdc.coordinator.policies.base import SchedulingContext, WorkerView
 
 UNBOUNDED = 10**9
+
+
+def _whole(rounding: Callable[[float], int], value: float) -> int:
+    """``rounding(value)`` clamped to ``[0, UNBOUNDED]``; NaN counts as 0."""
+    if math.isnan(value):
+        return 0
+    return int(rounding(min(float(UNBOUNDED), max(0.0, value))))
 
 
 def choose_chunk_tiles(worker: WorkerView, first: TaskNode, ctx: SchedulingContext) -> int:
@@ -49,12 +57,15 @@ def choose_chunk_tiles(worker: WorkerView, first: TaskNode, ctx: SchedulingConte
     one = (first.task_id,)
     tile_in, tile_out = ctx.wire_bytes(one)
     per_tile_s = ctx.compute_s(one, worker) + (tile_in + tile_out) / max(1.0, worker.bw_bytes_per_s)
+    if not math.isfinite(per_tile_s) or not math.isfinite(worker.rtt_s):
+        # A broken or hostile estimate (Phase 9 tests): the smallest chunk, never a crash.
+        return cfg.min_chunk_tiles
     if per_tile_s <= 0:
         return cfg.max_chunk_tiles
-    n_time = math.floor((cfg.target_task_s - worker.rtt_s) / per_tile_s)
+    n_time = _whole(math.floor, (cfg.target_task_s - worker.rtt_s) / per_tile_s)
     lam = worker.failure_rate_per_s
     if lam > 0:
-        n_loss = math.floor(-math.log(1.0 - cfg.loss_tolerance) / (lam * per_tile_s))
+        n_loss = _whole(math.floor, -math.log(1.0 - cfg.loss_tolerance) / (lam * per_tile_s))
     else:
         n_loss = UNBOUNDED
     return max(cfg.min_chunk_tiles, min(cfg.max_chunk_tiles, n_time, n_loss))
