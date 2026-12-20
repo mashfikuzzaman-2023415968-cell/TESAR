@@ -107,6 +107,19 @@ python -m mdc.coordinator --headless --run-job --wait-workers 2 --set scheduler.
 python -m mdc.coordinator.policies.milp_offline --snapshot runs/latest/snapshot.json --alpha 0.5
 ```
 
+Verification (Phase 10): a new device's first 3 results and then a sample of the rest
+(`verification.base_prob`, more often for low reputation) are re-executed on the trusted local
+worker. A device caught twice returning wrong results is quarantined, and everything it
+produced that was not yet confirmed is recomputed. Try it with one dishonest emulated worker:
+
+```bash
+python -m mdc.worker --join-file w1.join --lab-mode --malicious-prob 1.0   # VERIFY, STRIKE, QUARANTINED
+python scripts/local_cluster.py configs/cluster_profiles/hetero_malicious6.yaml
+```
+
+`report.json` gains `verifications`, `verification_overhead_pct`, `tiebreaks`,
+`free_replica_matches`, `repaired_tasks`, `quarantined` and `detection_latency_s`.
+
 Coordinator flags: `--bind HOST`, `--port N`, `--advertise HOST`, `--net-log quiet|normal|verbose`,
 `--no-color`, `--log-level`, `--output-dir DIR`, `--exit-after-job`, `--wait-timeout-s S`. Results
 go to `runs/latest/` (`output.png`, `reference.png`, `report.json`, `events.jsonl`,

@@ -445,3 +445,76 @@ both copies finish, their hashes are compared "for free (counts as a verificatio
 Phase 10)". Phase 9 keeps the existing rules: the first accepted result wins and cancels the
 other copies, and a copy that still arrives is handled by the late rules. Comparing it with the
 accepted result belongs to the verifier in Phase 10.
+
+**2026-12-20 — Phase 10 — Probation counts accepted attempts over the coordinator's lifetime.**
+"The worker's first `probation_tasks` accepted results" is counted per enrolled worker id across
+jobs (a worker is new once), and per accepted *attempt* (a chunk of 8 tiles is one result, and
+one check re-executes it). Alternative per job: rejected, a known liar would get three free
+checks every job.
+
+**2026-12-20 — Phase 10 — A check re-executes the chunk, judges the claims, strikes once.** As the
+spec says: the verifier recomputes the producing attempt's whole chunk, compares only the tiles
+that attempt stored, replaces only the wrong ones, and gives one strike per check. The tiles stay
+VERIFYING while the check is pending; VERIFYING already satisfies dependents (optimistic
+execution).
+
+**2026-12-20 — Phase 10 — Tiebreaks are reported as `verify_started reason=tiebreak`.** The event
+catalogue lists the reasons probation/random/replica; a trusted tiebreak after an untrusted
+disagreement (or a disagreeing free comparison) uses its own reason `tiebreak` and an attempt with
+`purpose: tiebreak`, so experiments can count them (`tiebreaks` in the report).
+
+**2026-12-20 — Phase 10 — An untrusted verifier's agreement also needs the collusion rule.** S.8
+item 5 talks about replicas; an untrusted verifier that agrees with the producer is the same
+situation (two untrusted workers agreeing), so it counts only if one of the two vouches (trusted,
+or rep ≥ 0.9 with ≥ 10 trusted-verified results); otherwise the check goes to the trusted worker.
+
+**2026-12-20 — Phase 10 — `verification_mismatches` counts decided checks in which someone was
+wrong.** A check decided by the trusted worker counts once if any returned hash differed (the
+producer, a replica or an untrusted verifier), also when the producer was right and only a copy
+was wrong. An untrusted disagreement alone is not counted until the tiebreak decides it.
+
+**2026-12-20 — Phase 10 — When a check is skipped.** `verification_skipped` (reason `no_verifier`)
+when there is no local worker and no connected, non-quarantined worker other than those that
+already returned a result for the tiles; reason `no_trusted_tiebreak` when a trusted decision is
+needed and there is no local worker. While another worker may still come back (CONNECTING,
+PROBING, ACTIVE or SUSPECT) the check waits. A skipped check leaves the tiles unverified.
+
+**2026-12-20 — Phase 10 — One strike rule for every cause.** The unsolicited-result strike (S.8
+item 3, Phase 4) now goes through `Verifier.strike`, so it counts towards quarantine like a wrong
+result. The `STRIKE` line for it is a warning (was red); the event and the disconnect are
+unchanged. Strikes and quarantine work even with `verification.enabled=false`.
+
+**2026-12-20 — Phase 10 — Checks never block a requeue or get cancelled by a result.**
+`Job.work_inflight` counts only primary/replica attempts: `Job.requeue`, the orphan-replica check
+and the replica `copies` count use it, so an in-flight check cannot keep a task RUNNING, and the
+dispatcher's "task already done" cancellation leaves checks running. A failed, lost, timed-out,
+stale or cancelled check goes back to the verifier's queue (an untrusted verifier that failed is
+not asked again).
+
+**2026-12-20 — Phase 10 — Free comparisons.** A work copy that is no longer needed (cancelled,
+late after its task was done, or the part of a chunk another worker had delivered) is decoded
+without touching its status or energy settlement and compared with the stored result. A copy
+differing from an already-verified result is struck directly.
+
+**2026-12-20 — Phase 10 — `trusted_verified` on `WorkerRecord`.** Spec 7.1 names it as a Phase 10
+addition: results of the worker confirmed by the trusted worker, over the coordinator's lifetime
+(snapshot and report per worker), feeding the collusion rule. The report also gains per worker
+`verified_ok` (existing field) and top-level `verifications_skipped`.
+
+**2026-12-20 — Phase 10 — P10 check job size.** `hetero_malicious6` has a 30 % and a 5 % liar.
+With the 512×512 default and adaptive 8-tile chunks the 30 % liar returns only a handful of
+results, and two caught ones are not certain. The check uses a 1024×1024 image in 1-tile chunks
+(about 270 attempts) with `base_prob=1.0`, so a quarantine is near certain (first run: both
+liars quarantined, 264 checks).
+
+**2026-12-20 — Phase 10 — e2e negative control and collusion use `round_robin` without
+replication.** With replicas, an honest copy can win the race and hide the liar's tiles (case 3
+would then pass by luck), or the colluders' copies can be cancelled before they compute (case 4
+would not strike them). Case 3 also sets `allow_local=false` so the liar surely gets tiles. Case 1
+and 2 use `tesar` as the spec says.
+
+**2026-12-20 — Phase 10 — No earlier test needed `verification.enabled=false`.** The spec allows
+switching earlier tests to `verification.enabled=false` where their assumptions change. The full
+suite, the e2e suite and the P4–P9 phase checks all passed unchanged with verification on (the
+Phase 5 harness builds its dispatcher without a verifier, and verification attempts are excluded
+from `attempts_*`), so no earlier test was changed.

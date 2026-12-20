@@ -343,3 +343,50 @@ Manual check: start the coordinator with `--set scheduler.policy=tesar` on port 
 `python scripts/local_cluster.py configs/cluster_profiles/hetero_faulty6.yaml` against it (fresh
 state dir), then
 `python -m mdc.coordinator.policies.milp_offline --snapshot runs/latest/snapshot.json --alpha 0.5`.
+
+## Phase 10 — Result verification and malicious worker detection
+
+- `tests/test_verifier.py` (Harness with fake channels, real `Verifier`, real task kernels for
+  honest and one-pixel-wrong results, `SecurityLog.emit` spied so an unknown security event
+  fails):
+  - What is checked: probation checks the first results, then the probability (`p = 0`: none);
+    the formula and its cap; the seeded RNG; random sampling after probation; trusted results
+    are never checked and are stored verified; `verification.enabled=false` checks nothing.
+  - Who checks: checks wait for the busy local worker, then go out first in the round; without a
+    local worker the highest-rep non-claimant; a failed untrusted verifier is not asked again;
+    a running check is never sent twice; `verification_skipped` when nobody can check; waiting
+    while a SUSPECT worker may come back.
+  - Judging: a trusted match marks the tiles verified and counts `verified_ok`/`trusted_verified`;
+    a trusted mismatch strikes the producer (`wrong_result` security event), swaps in the trusted
+    result and invalidates the dependent row (`task_invalidated` cause `repaired`, `REPAIR`); a
+    partly wrong chunk replaces only the wrong tile; a wrong `row_stats` JSON is caught;
+    untrusted disagreement goes to a trusted tiebreak (or is skipped without a local worker); an
+    untrusted verifier agreeing with a liar is struck too; a vouching verifier confirms alone.
+  - Free comparisons: a low-rep replica matching a wrong result still needs a trusted check (both
+    struck); a vouching replica counts (`free_replica_matches`), also without a pending check; a
+    disagreeing copy forces a tiebreak and only the wrong side is struck (a mismatch is counted
+    even when the producer was right); a late copy differing from a verified result is struck.
+  - Strikes and quarantine: QUARANTINED after two strikes, in-flight work cancelled and requeued,
+    `worker_quarantined` event and security record; retroactive repair takes only the worker's
+    unverified results and cascades; two wrong results → quarantine with a detection latency;
+    quarantine closes the worker's running check; results from a quarantined worker are ignored
+    (`result_from_quarantined`); quarantine is sticky across reconnects; local takeover
+    (`no_remote_workers`) when every remote worker is quarantined; unsolicited-result strikes
+    share the quarantine rule.
+  - Stale and failed checks: a check whose tile was invalidated is dropped; a timed-out check goes
+    back to the queue and never re-runs the task as work; a result after a replacement is
+    dropped; a work copy finishing never cancels a running check; report fields.
+- `tests/test_e2e_malicious.py` (e2e, real worker processes): an always-lying worker with two
+  honest ones under `tesar` is quarantined, output correct, and stays quarantined after
+  restarting; a 20 % liar with `verification.base_prob=1.0` → output correct; negative control:
+  an always-lying worker with verification off → output **incorrect**; two colluders sharing
+  `--collude-key` → both struck and quarantined, output correct.
+
+Phase check P10 (gate step 17) runs the `hetero_malicious6` profile's exact worker flags with
+`tesar`, `verification.base_prob=1.0` and a 1024×1024 image in 1-tile chunks through the real CLI:
+output correct, at least one `worker_quarantined`, and the verification fields in `report.json`.
+Phase 10 is a milestone: the gate runs the e2e suite three times.
+
+Manual check: the coordinator with `tesar` and `hetero_malicious6` (default `base_prob`, then
+`base_prob=1.0`, then `verification.enabled=false`), plus one worker with
+`--lab-mode --malicious-prob 1.0` (M6); fresh state dir per run.

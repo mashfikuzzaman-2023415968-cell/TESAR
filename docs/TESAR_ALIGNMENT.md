@@ -128,9 +128,12 @@ equations have not been compared yet; see "to fill in" above.
   cost is divided by `n` so devices offered different chunk sizes are compared per tile.
 - **Replication.** Extra copies on other devices when one donor's reliability is too low. This
   is this system's extension; the MILP models single assignment only.
-- **Verification.** Every result is integrity-checked (SHA-256 of the payload) today. Phase 10
-  adds result verification (re-running sampled tasks on another device) that feeds
-  `wrong_result` into the reputation as a heavy failure (weight 5, already in the model).
+- **Verification.** Besides transport integrity (SHA-256 of every payload), sampled results are
+  re-executed on the trusted local worker (Phase 10: probation for new devices, then a
+  probability that grows as reputation falls). A wrong result is a heavy reputation failure
+  (`wrong_result`, weight 5) and a strike; two strikes quarantine the device and its unverified
+  results are recomputed. The reputation the cost function uses is therefore backed by
+  re-execution, not only by timeouts and disconnects.
 - **Energy measured, not only modelled.** Budgets use the model, but each accepted attempt is
   charged from the battery current the worker reports when available (Phase 8).
 

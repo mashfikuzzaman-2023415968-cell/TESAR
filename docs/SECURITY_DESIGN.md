@@ -288,10 +288,40 @@ join code would make the phone unable to connect. `network.advertise_host` or `-
   or negative prediction costs ∞ and is never preferred, and `T_loc ≥ 1e-9`. Adaptive chunking
   falls back to the smallest chunk on a non-finite estimate instead of raising (hostile-value
   tests in `tests/test_policies.py`). A worker that lies about its speed can attract work, but
-  its rep and λ fall when it fails, and Phase 10 adds result verification.
+  its rep and λ fall when it fails, and Phase 10 catches wrong results by re-execution.
 * **The MILP is offline.** `milp_offline` reads a local `snapshot.json` the coordinator wrote, with
   strict JSON loading and non-finite values replaced by defaults. It never touches the network,
   and the coordinator never imports it.
+
+## Phase 10 controls (in place): catching wrong-but-well-formed results
+
+* **Two separate checks.** Transport integrity (Phase 1: the payload's SHA-256 matches its
+  header) only proves the bytes arrived intact; a failure is a transmission error, never a
+  strike. Computational correctness (Phase 10, `verifier.py`) re-executes a result on a device
+  we trust and compares hashes; only that can prove a worker dishonest.
+* **What is checked.** Every new worker's first `verification.probation_tasks` (3) accepted
+  results; afterwards each result with probability `min(1, base_prob + (1 − rep)·low_rep_boost)`
+  from a seeded RNG. The trusted local worker is never checked (it is the ground truth). A
+  check re-executes the whole chunk and judges only the tiles the producer actually stored.
+* **Optimistic execution, verified completion.** Dependents run on unverified results (speed),
+  but the job only finishes when no check is outstanding; a result proved wrong is replaced by
+  the trusted one and every dependent is invalidated and recomputed (taint propagation), so a
+  caught lie never reaches `output.png`.
+* **Collusion-resistant (S.8 item 5).** Two untrusted results that agree (replica, late copy,
+  untrusted verifier) count as verification only if one of the two workers is trusted or has
+  `rep ≥ 0.9` and ≥ 10 trusted-verified results; otherwise a trusted check is still forced.
+  Every worker that returned the judged-wrong hash gets the strike, so colluders sharing one
+  wrong answer are all caught (`test_e2e_malicious.py`, `--collude-key`).
+* **Quarantine.** At `strikes_to_quarantine` (2) strikes, from wrong results or from unsolicited
+  results (one rule), a worker is QUARANTINED for the coordinator's lifetime, also across
+  reconnects (S.8 item 6, the state has no way out); its in-flight attempts are cancelled and
+  requeued and every result it produced that is not yet verified is recomputed (retroactive
+  repair). A result that still arrives from it is ignored and security-logged
+  (`result_from_quarantined`); `wrong_result` and `worker_quarantined` are security events too.
+* **Never hang.** If no worker can ever run a check (no trusted worker for a tiebreak, nobody
+  but the claimant left), `verification_skipped` is emitted and the result stays unverified
+  (residual risk 1); when every remote worker is quarantined, the trusted local worker finishes
+  the job (`no_remote_workers`).
 
 ## Controls still to come (spec S.12)
 
@@ -299,7 +329,6 @@ join code would make the phone unable to connect. `network.advertise_host` or `-
 |---|---|---|
 | 2 | Kernels enforce `max_task_params` even when called directly; result schema validators | task-parameter and json-result validation tests |
 | 9 | Clamping of self-reported values in the policies; bounded queues | hostile-value tests in each module |
-| 10 | Collusion-resistant verification; quarantine that survives reconnects | collusion test in `test_e2e_malicious.py` |
 | 11 | Dashboard: admin token login, sessions, CSRF, Origin/Host checks, CSP and headers, safe DOM rendering, hardened HTTP/WebSocket parser | `test_sec_dashboard.py`, `test_sec_http.py`, `property/test_fuzz_http.py` |
 | 12 | Worker package without secrets, QR enrollment, published zip hash, `--diag` never prints secrets | packaging tests |
 | 14 | Final review against the threat model; `SECURITY.md`; soak test | full gate ×3, soak |

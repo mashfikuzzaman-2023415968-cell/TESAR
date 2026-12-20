@@ -286,3 +286,18 @@ first accepted result cancels the others with `TASK_CANCEL`. From a real run (`h
 ```
 `events.jsonl` records each copy as an `attempt_sent` with `purpose` and `cost` (the TESAR cost
 of that device for that chunk; `null` for policies without a cost model).
+
+Phase 10 adds verification. A check is an ordinary `TASK_ASSIGN` with `purpose=verify` (or
+`purpose=tiebreak`), almost always to the trusted local worker; the coordinator then prints why it
+was sent, the verdict, and any strike, quarantine and repair. From a real run (one worker
+started with `--lab-mode --malicious-prob 1.0`):
+```
+2026-12-20 22:39:24.485  NET  coord         ·  local@127.0.0.1        VERIFY        started reason=probation producer=liar-phone tasks=8
+2026-12-20 22:39:24.611  NET  coord         ·  local@127.0.0.1        VERIFY        mismatch producer=liar-phone tasks=8
+2026-12-20 22:39:24.612  NET  coord         ·  liar-phone@127.0.0.1   REPAIR        repaired tasks=6
+2026-12-20 22:39:24.612  NET  coord         ·  liar-phone@127.0.0.1   STRIKE        wrong result strikes=1
+2026-12-20 22:39:24.698  NET  coord         ·  liar-phone@127.0.0.1   STRIKE        wrong result strikes=2
+2026-12-20 22:39:24.698  NET  coord         ↔  liar-phone@127.0.0.1   STATE         ACTIVE→QUARANTINED reason=strikes
+2026-12-20 22:39:24.702  NET  coord         ·  liar-phone@127.0.0.1   REPAIR        quarantine tasks=9
+```
+A matching check prints `VERIFY match producer=bad-phone tasks=8`. The wire protocol is unchanged.
