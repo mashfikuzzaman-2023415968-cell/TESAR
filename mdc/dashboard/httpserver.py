@@ -493,6 +493,19 @@ class HttpServer:
             self._writers.discard(writer)
             if task is not None:
                 self._tasks.discard(task)
+            await self._close(writer)
+
+    async def _close(self, writer: asyncio.StreamWriter) -> None:
+        """Flush what is still buffered, then close; abort a peer that stops reading.
+
+        ``drain()`` returns once the buffer is below its low-water mark, not empty:
+        aborting right away cut the end off large responses (2.7 MB input.png).
+        """
+        writer.close()
+        try:
+            async with asyncio.timeout(self.limits.request_timeout_s):
+                await writer.wait_closed()
+        except (TimeoutError, ConnectionError, OSError):
             writer.transport.abort()
 
     async def _read_request(self, reader: asyncio.StreamReader, peer: tuple[str, int]) -> Request:

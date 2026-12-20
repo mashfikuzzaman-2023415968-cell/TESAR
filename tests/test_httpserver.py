@@ -407,6 +407,67 @@ async def test_client_that_disconnects_mid_head_is_harmless() -> None:
         assert res.status == 200
 
 
+class _FakeTransport:
+    def __init__(self) -> None:
+        self.aborted = False
+
+    def abort(self) -> None:
+        self.aborted = True
+
+
+class _FakeWriter:
+    """Records how a connection is ended; ``hang`` makes the flush never finish."""
+
+    def __init__(self, hang: bool = False) -> None:
+        self.transport = _FakeTransport()
+        self.data = bytearray()
+        self.closed = False
+        self.flushed = False
+        self.hang = hang
+
+    def get_extra_info(self, name: str) -> object:
+        return ("127.0.0.1", 1) if name == "peername" else None
+
+    def write(self, data: bytes) -> None:
+        self.data += data
+
+    async def drain(self) -> None:
+        return None
+
+    def close(self) -> None:
+        self.closed = True
+
+    async def wait_closed(self) -> None:
+        if self.hang:
+            await asyncio.sleep(3600)
+        self.flushed = True
+
+
+def _fed_reader(raw: bytes) -> asyncio.StreamReader:
+    reader = asyncio.StreamReader()
+    reader.feed_data(raw)
+    reader.feed_eof()
+    return reader
+
+
+async def test_response_is_flushed_before_the_connection_closes() -> None:
+    """Close (which sends what is still buffered) and wait for it; never abort a reader."""
+    srv = HttpServer("127.0.0.1", 0, app)
+    writer = _FakeWriter()
+    await srv._handle(_fed_reader(b"GET /hi HTTP/1.1\r\nHost: x\r\n\r\n"), writer)  # type: ignore[arg-type]
+    assert writer.data.startswith(b"HTTP/1.1 200")
+    assert writer.closed and writer.flushed
+    assert not writer.transport.aborted
+
+
+async def test_peer_that_stops_reading_is_aborted_after_the_timeout() -> None:
+    srv = HttpServer("127.0.0.1", 0, app, limits=Limits(request_timeout_s=0.05))
+    writer = _FakeWriter(hang=True)
+    async with asyncio.timeout(5):
+        await srv._handle(_fed_reader(b"GET /hi HTTP/1.1\r\nHost: x\r\n\r\n"), writer)  # type: ignore[arg-type]
+    assert writer.closed and writer.transport.aborted
+
+
 async def test_stop_closes_open_connections() -> None:
     srv = HttpServer("127.0.0.1", 0, app, limits=Limits(request_timeout_s=30))
     await srv.start()

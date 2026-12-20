@@ -917,6 +917,7 @@ code,
 }
 
 .event-list {
+  position: relative; /* contains each row's absolute .visually-hidden label (else the page grows) */
   list-style: none;
   margin: 0;
   padding: 0;

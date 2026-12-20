@@ -137,7 +137,7 @@ python scripts/local_cluster.py configs/cluster_profiles/hetero_faulty6.yaml --e
 ```
 
 Open the URL on the coordinator's own machine; a dashboard on a LAN address needs TLS (it refuses
-to start otherwise). Screenshots of both themes: `docs/images/` (added with the browser check).
+to start otherwise). Screenshots of both themes: `docs/images/dashboard_light.png`, `docs/images/dashboard_dark.png`.
 
 Coordinator flags: `--bind HOST`, `--port N`, `--advertise HOST`, `--net-log quiet|normal|verbose`,
 `--no-color`, `--log-level`, `--output-dir DIR`, `--exit-after-job`, `--wait-timeout-s S`,

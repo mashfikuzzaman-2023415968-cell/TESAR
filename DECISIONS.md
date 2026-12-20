@@ -602,3 +602,18 @@ next one, because state messages carry only changed tiles), a send that cannot f
 pong timeout (40 s) aborts the socket, and the pinger aborts after the pong timeout without
 waiting for the lock. `test_slow_client_queue_is_bounded_and_counts_drops` (written in this phase)
 was tightened in place to assert the bound for state messages.
+
+**2026-12-21 — Phase 11 follow-up — Connections close gracefully.** `drain()` returns once the
+send buffer is below its low-water mark, not empty, so aborting the transport right after it cut
+the end off large responses (seen as `ERR_CONTENT_LENGTH_MISMATCH` on the 2.7 MB `input.png` under
+a busy event loop). Every connection now ends with `close()` + `wait_closed()` (which flushes),
+bounded by `request_timeout_s`; only a peer that stops reading is aborted. Two new tests drive
+`_handle` with a fake writer.
+
+**2026-12-21 — Phase 11 follow-up — UI fixes from the real-browser pass.** The document click
+handler treated a click whose target its own handler had already removed (Crash → confirm step)
+as an outside click and closed the menu; such targets now count as inside. The workers panel
+gives focus back to the same control after its rebuild. `.event-list` is `position: relative` so
+the rows' absolute visually-hidden labels stay inside its scroll box. Esc closes the drawer from
+anywhere while it is open.
+
