@@ -911,9 +911,17 @@ found two small issues, fixed before run 2: `WS_CLOSE` reported 1001 for a dropp
 1006) and the 160-character cap cut the status of long `HTTP` lines (path now last).
 
 ### Known issues
-- No browser in WSL: the real-browser pass (theme persistence without a flash, drawer, keyboard
-  order, phone width, offline banner) and the screenshots for `docs/images/` are done by hand by
-  Sara; the UI is covered by the static checks only.
+- Real-browser pass (2026-12-21, Chrome 142, real coordinator + `hetero_faulty6`, lab mode): login
+  (wrong token, cookie flags), theme persistence without a flash and System following the OS,
+  drawer focus trap and Esc, a tesar job with fast-phone crashed and laptop-b made malicious from
+  the card menus (laptop-b QUARANTINED, output correct), tile tooltip by keyboard, result panel,
+  both downloads, lightbox, event filters, table view, 900 px and 390 px widths without overflow,
+  logout, no console errors or CSP violations. Screenshots: `docs/images/dashboard_{light,dark}.png`.
+  It found five bugs, fixed in the same pass: large HTTP responses could lose their last bytes
+  (the connection was aborted before the send buffer was flushed); the card menu's two-step
+  confirm closed itself; the workers panel rebuild took keyboard focus away; the event list's
+  visually-hidden labels stretched the page (28 000 px with 500 events); and Esc did not close the
+  drawer after a click on its text.
 - Speedup varies between runs on one laptop: the demo crashes one device and turns another
   malicious mid-job, and every check runs on the local worker.
 - Pre-existing: the `local_cluster.py` secret-rotation race (Phase 8 known issues) still applies.
