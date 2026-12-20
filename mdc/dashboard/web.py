@@ -159,7 +159,7 @@ def json_body(req: Request) -> dict[str, Any]:
     return body
 
 
-@dataclass
+@dataclass(eq=False)  # identity semantics: clients live in a set
 class PushClient:
     """One connected browser: its socket and bounded outgoing queue."""
 

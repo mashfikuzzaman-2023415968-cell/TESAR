@@ -157,9 +157,10 @@ CLI_CHECKS: list[tuple[int, str, tuple[str, ...]]] = [
     (4, "mdc/coordinator/__main__.py", ("--bind", "--port")),
 ]
 BEHAVIOURAL = {
-    "R3": "tests/test_concurrency.py (6 clients at once, stalled client, loop lag) from Phase 4",
+    "R3": "tests/test_concurrency.py (6 clients at once, stalled client, loop lag) from Phase 4; "
+    "browser clients alongside workers: tests/test_dashboard.py from Phase 11",
     "R4": "tests/test_protocol.py, property/test_fuzz_*.py, security/test_sec_validation.py "
-    "from Phase 1",
+    "from Phase 1; dashboard HTTP/WS: test_httpserver.py, test_websocket.py from Phase 11",
     "R5": "tests/test_e2e_failures.py, test_e2e_malicious.py, security tests from Phases 1-10",
 }
 _PKG_LINE_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")

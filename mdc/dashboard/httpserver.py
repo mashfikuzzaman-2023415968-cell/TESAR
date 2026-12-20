@@ -237,6 +237,7 @@ def parse_cookies(header: str) -> dict[str, str]:
     cookies: dict[str, str] = {}
     for part in header.split(";"):
         name, sep, value = part.strip().partition("=")
+        name = name.strip()
         if sep and _TOKEN_RE.fullmatch(name):
             cookies.setdefault(name, value.strip())
     return cookies
@@ -533,7 +534,12 @@ class HttpServer:
         if isinstance(result, WebSocketUpgrade):
             await self._write(writer, encode_upgrade(result))
             self._http_line(peer, req, 101, 0, start)
-            await result.run(reader, writer)
+            try:
+                await result.run(reader, writer)
+            except (ConnectionError, asyncio.IncompleteReadError):
+                pass
+            except Exception:
+                log.exception("websocket handler failed for %s", req.path)
             return
         data = encode_response(result, req.path, head_only=req.method == "HEAD")
         await self._write(writer, data)
