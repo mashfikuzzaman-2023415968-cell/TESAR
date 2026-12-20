@@ -518,3 +518,77 @@ switching earlier tests to `verification.enabled=false` where their assumptions 
 suite, the e2e suite and the P4–P9 phase checks all passed unchanged with verification on (the
 Phase 5 harness builds its dispatcher without a verifier, and verification attempts are excluded
 from `attempts_*`), so no earlier test was changed.
+
+**2026-12-21 — Phase 11 — The dashboard is started by the coordinator CLI, not by
+`Coordinator.start()`.** `python -m mdc.coordinator` starts it unless `--headless` or
+`dashboard.enabled: false`. In-process coordinators in tests stay headless without new flags, and
+the dashboard is still "just another socket server" on the same event loop (spec 4.9). Tests and
+the gate start it explicitly with `Dashboard(cfg, backend)`.
+
+**2026-12-21 — Phase 11 — `Backend` has `subscribe`/`unsubscribe` besides the eight spec
+methods.** The push loop needs the event stream, and `web.py` may only see the coordinator through
+`Backend`. Both forward to `EventLogger.subscribe/unsubscribe`. The PNG, image-list, job and
+control methods are `async` because they read files or send frames; `state()` and
+`state_update()` stay synchronous (pure reads of coordinator state).
+
+**2026-12-21 — Phase 11 — Dashboard jobs change six settings in the live config.**
+`POST /api/job/start` maps its body onto `scheduler.policy`, `scheduler.alpha`, `job.image_path`,
+`job.blur_iterations`, `verification.enabled` and `chunking.adaptive`. The new values are first
+validated by building a complete new `Config` (same rules as `--set`), then copied into the
+running config in place, because every component holds a reference to its config section; the
+policy object is rebuilt because it copies its parameters. Other settings (blur radius, tile
+size, ...) stay as the coordinator was started.
+
+**2026-12-21 — Phase 11 — A dashboard job reuses `output_dir`.** Each job overwrites `output.png`,
+`report.json` and `snapshot.json` of the previous one; `events.jsonl` keeps appending (every event
+carries its `job_id` where relevant). Downloads always give the latest run. Experiments use the
+CLI with one output directory per run, so nothing they need is overwritten.
+
+**2026-12-21 — Phase 11 — `job_status` and `display_job` on the coordinator.** The dashboard shows
+`idle | running | finished | failed` and the last job's tiles after it ended, also after a failed
+job. `run_job()` claims `running` before its first `await`, so a CLI job and a dashboard job can
+never start together (the second gets 409 / `JobFailed`).
+
+**2026-12-21 — Phase 11 — Tiles carry a fourth element: the attempt count.** The spec's tile is
+`[code, colour, verified]` and its tooltip shows "number of attempts". The state sends
+`[code, colour, verified, attempts]`, and `tiles_changed` entries
+`[index, code, colour, verified, attempts]`. The first three elements keep the spec meaning.
+
+**2026-12-21 — Phase 11 — Colour indices and the trusted worker.** The backend gives every worker
+a colour index in order of first connection (registry insertion order), including the trusted
+local worker. The UI paints the worker whose `trusted` is true in slate `#64748B` with a shield,
+whatever its index, so tiles of the local worker are slate. Colour −1 means "no worker" (pending
+tiles), as the spec says.
+
+**2026-12-21 — Phase 11 — The `w` (wrong, caught) tile code.** It is sent for one second after a
+`task_invalidated` event with cause `repaired` for that tile (the verifier caught a wrong result
+and replaced it). After that the tile shows its real state (normally verified).
+
+**2026-12-21 — Phase 11 — Demo controls are refused for the trusted local worker on the
+coordinator side too.** The local worker never has `--allow-demo-control`, so it would ignore the
+CONTROL anyway; the dashboard answers 403 `not_controllable` and sends nothing (defence in
+depth). "Back to normal" sends three controls: `set_malicious 0`, `set_slowdown 1`, `set_drop 0`.
+
+**2026-12-21 — Phase 11 — Two reviewed `forbidden-ok` exemptions for the SVG namespace.** The
+forbidden-pattern scan flags every `http://` in static files. The SVG namespace identifier
+`http://www.w3.org/2000/svg` is needed in `favicon.svg` (a standalone SVG file) and once in
+`app.js` (`createElementNS` for icons). It is an identifier, never fetched. Both lines carry a
+`forbidden-ok` comment and are listed by the gate.
+
+**2026-12-21 — Phase 11 — `login.js`.** The login page's show/hide toggle needs a script, and the
+CSP forbids inline scripts. `static/login.js` (not in the spec's file list) un-hides the toggle and
+wires it. Without JavaScript the button stays hidden and the field is a plain password field, so
+signing in never needs JS.
+
+**2026-12-21 — Phase 11 — Small HTTP choices.** POST without `Content-Length` is 411 (S.9 item 12
+allows bodies only with a valid length). A whole request that does not arrive within
+`request_timeout_s` gets a best-effort `408` before the socket is closed. Versions other than
+HTTP/1.0 and 1.1 get 505; an HTTP/2 preface is dropped without a response. A server-initiated
+close after the 40 s pong timeout uses code 1001 (going away); a peer that drops TCP without a
+close frame is logged in `WS_CLOSE` as 1006 (RFC 6455 7.1.5: reported, never sent). The router sends `Allow` with 405.
+State-changing routes need `Content-Type: application/json` (415 otherwise), except the
+`POST /login` form.
+
+**2026-12-21 — Phase 11 — Field order of the `HTTP` NET line.** `method status bytes ms path`:
+the path comes last because control paths carry a worker id and a long line is cut at 160
+characters; cutting the path keeps the status and timing readable (found in the manual run).

@@ -562,10 +562,11 @@ class HttpServer:
             "HTTP",
             sev=sev,
             method=req.method,
-            path=req.path,
             status=status,
             bytes=nbytes,
             ms=round((time.monotonic() - start) * 1000, 1),
+            # Last: a long path (worker ids) is what the 160-character cap may cut.
+            path=req.path,
         )
 
     def _refuse(self, peer: tuple[str, int], exc: HttpError) -> None:

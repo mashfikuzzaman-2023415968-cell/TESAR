@@ -13,6 +13,7 @@ import pytest
 from mdc.common.netlog import NetLog
 from mdc.dashboard.httpserver import HttpError, HttpServer, Request, WebSocketUpgrade, parse_head
 from mdc.dashboard.websocket import (
+    CLOSE_ABNORMAL,
     CLOSE_GOING_AWAY,
     CLOSE_INVALID_DATA,
     CLOSE_NO_STATUS,
@@ -388,3 +389,24 @@ async def test_peer_vanishing_ends_the_socket_quietly() -> None:
                 break
             await asyncio.sleep(0.02)
         assert app.sockets[0].closed
+
+
+async def test_peer_vanishing_is_reported_as_1006() -> None:
+    """A TCP drop without a close frame is logged as 1006 (abnormal), never sent on the wire."""
+    stream = io.StringIO()
+    netlog = NetLog("coord", level="normal", color="never", stream=stream)
+    try:
+        async with echo_server(EchoApp(netlog=netlog)) as (srv, _):
+            client = await connect(srv.port)
+            await client.send_text("x")
+            await client.recv_json()
+            await client.close()  # no close handshake
+            for _ in range(50):
+                if find(parse_output(stream.getvalue()), "WS_CLOSE"):
+                    break
+                await asyncio.sleep(0.02)
+    finally:
+        netlog.close()
+    closed = find(parse_output(stream.getvalue()), "WS_CLOSE")
+    assert closed
+    assert closed[0].fields["code"] == str(CLOSE_ABNORMAL)

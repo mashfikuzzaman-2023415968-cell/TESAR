@@ -56,6 +56,8 @@ CLOSE_GOING_AWAY = 1001
 CLOSE_PROTOCOL_ERROR = 1002
 CLOSE_UNSUPPORTED = 1003
 CLOSE_NO_STATUS = 1005
+# Reported (never sent) when the peer vanished without a close frame (RFC 6455 7.1.5).
+CLOSE_ABNORMAL = 1006
 CLOSE_INVALID_DATA = 1007
 CLOSE_TOO_BIG = 1009
 
@@ -288,12 +290,12 @@ class WebSocket:
                 self.netlog.conn(
                     self.peer,
                     "WS_CLOSE",
-                    code=self.close_code if self.close_code is not None else CLOSE_GOING_AWAY,
+                    code=self.close_code if self.close_code is not None else CLOSE_ABNORMAL,
                     duration_s=round(time.monotonic() - self._opened, 1),
                     sent=self.sent,
                     dropped=self.dropped,
                 )
-        return self.close_code if self.close_code is not None else CLOSE_GOING_AWAY
+        return self.close_code if self.close_code is not None else CLOSE_ABNORMAL
 
     async def _loop(self, on_text: TextHandler | None) -> None:
         while not self.closed:
