@@ -277,3 +277,70 @@ worker, since the snapshot gained rep, λ, s, f and attempts. `test_refusing_wor
 (Phase 5, e2e) sets `workers.min_battery_pct=0` on the coordinator: with the new floor the
 scheduler never sends to its 5 % worker, so the worker's own floor would never be exercised.
 Names kept as the skip guard requires; no assertion was weakened.
+
+**2026-12-20 — Phase 8 — Measured charge: transfer excludes queueing.** A successful attempt is
+charged `p_compute · compute + p_tx · transfer` with compute = the worker's `compute_ms` (clamped
+to our measured round trip) and transfer = round trip − compute − `queue_ms`. The spec says "the
+rest of the round trip as transfer"; with `prefetch: 1` a chunk often waits behind the previous
+one, and a device waiting for its turn is neither computing nor transmitting for this chunk.
+This is the same split as `metrics.busy_seconds` (`compute_s`/`transfer_s` in the report).
+Alternative: charging the queue time as radio time — rejected, it would overcharge every
+prefetched chunk by a whole task duration.
+
+**2026-12-20 — Phase 8 — When the budget is fixed.** The budget is fixed the first time the
+worker is seen during the job *discharging with a known level* (job start for connected
+workers, the first scheduling round for late joiners) and never moves afterwards. While a worker
+is charging, or reports no level, it has no limit; a worker that was charging at job start and
+unplugs mid-job therefore gets a budget from its level at that moment instead of staying
+unlimited for the rest of the job. `battery_start` is the level at first sight either way.
+
+**2026-12-20 — Phase 8 — "Can afford the next ready task" = one tile.** The scheduler drops a
+remote worker that cannot afford the first ready task as a single tile (the smallest unit of
+work); policies size the real chunk, and the per-assignment re-check uses the real chunk against
+the live ledger, so a worker that can afford one tile but not a full chunk still gets a smaller
+one from `fastest` or a single tile from `round_robin`.
+
+**2026-12-20 — Phase 8 — Local takeover also when no remote worker may take work.** If every
+ACTIVE remote worker is below the battery floor or out of budget, ready tasks go to the trusted
+local worker (`task_fallback_local`, reason `no_affordable_workers`), even with
+`scheduler.allow_local: false`, exactly like the Phase 5 takeover when no remote worker is
+ACTIVE. A job must never hang, and the energy rules must never be bypassed to finish it.
+
+**2026-12-20 — Phase 8 — `energy.enabled: false` turns off budgets only.** Energy is still
+predicted (`predicted_energy_j`), committed, settled, measured and reported; budgets are not
+enforced. The battery floor is a separate rule (`workers.min_battery_pct`, Phase 7) and still
+applies.
+
+**2026-12-20 — Phase 8 — `idle_baseline_w` per worker and in total.** Spec 11.3 lists one
+top-level `idle_baseline_w`, but the baseline is measured per device. `per_worker` has each
+device's value (mean power of the valid PONG intervals before the job, `null` without samples);
+the top-level field is the sum over remote workers with a baseline (`null` if none). Nothing is
+subtracted in code.
+
+**2026-12-20 — Phase 8 — Measured energy uses the trapezoid of consecutive PONG samples.**
+`(P_prev + P_now) / 2 · dt`, `dt` on the coordinator's clock capped at 3 × `sample_interval_s`
+(so a silence or reconnect adds at most three intervals at the observed power); an interval is
+skipped if either sample is charging or lacks a usable current. `energy_meas_j` is `null` when no
+interval of the job could be used (e.g. no current reported).
+
+**2026-12-20 — Phase 8 — Worker flag `--mock-charging`.** The mock battery already supported a
+charging state but the worker CLI could not set it; the acceptance test ("unless charging") and
+the P8 gate check need it. It only affects `--battery mock` (and `auto` falling back to the
+mock); no lab mode needed, since it changes nothing on a real device.
+
+**2026-12-20 — Phase 8 — Unknown device classes use the phone constants.** `device_class` is
+validated to `phone`/`laptop` at the handshake; the fallback is defensive. Phones have the
+smaller battery, so it is the cautious choice. The class is self-reported: a worker that claims
+`laptop` gets a larger budget, but only on its own battery (SECURITY_DESIGN.md, Phase 8).
+
+**2026-12-20 — Phase 8 — `WorkerRecord` energy fields and the snapshot.** Added the spec 7.1
+fields `energy_committed_j`, `budget_j`, `battery_start` plus two announcement flags
+(`battery_low_announced`, `budget_announced`). `energy_spent_j`/`energy_measured_j` existed since
+Phase 4 (spec 7.1 names them) and stayed 0 until now; from this phase they hold real values and
+are reset at each job start. `snapshot.json` adds per worker `budget_j`, `battery_start`,
+`energy_committed_j` and top-level `energy` settings and `min_battery_pct`, so the Phase 9 MILP
+sees what the live check used.
+
+**2026-12-20 — Phase 8 — The battery floor stays in `Scheduler.eligible()`.** Phase 7 already
+applied `battery_eligible` there; Phase 8 adds the once-per-job announcement in the scheduling
+round instead of a second floor check, so there is one rule in one place.

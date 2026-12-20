@@ -254,3 +254,42 @@ Manual check (Phase 7): `python -m mdc.coordinator --headless --run-job --wait-w
 scheduler.policy=round_robin --set chunking.adaptive=false --set chunking.fixed_chunk_tiles=1`,
 then `python scripts/local_cluster.py configs/cluster_profiles/hetero_faulty6.yaml`; compare
 `rep_final` and `lambda_final` per worker in `runs/latest/report.json`.
+
+## Phase 8 — Energy model and battery measurement
+
+- `tests/test_energy.py`, model: the formula per device class (unknown class = phone); hostile
+  times (NaN, ±∞, negative) count as 0; capacity and budget (`15 Wh · 3600 · pct · 5 %`);
+  charging or unknown level → no budget; the budget is fixed at first sight and does not move,
+  a late joiner gets one when first considered, a charging worker gets one when it unplugs; a
+  new job resets the accounts; `consider` outside a job does nothing.
+- Ledger: commit then settle with the measured energy; settling twice charges once; hostile
+  amounts ignored; affordability at the exact budget allowed, above refused; the trusted local
+  worker and charging workers are never refused; `energy.enabled=false` never refuses.
+- Measurement: sample power with the 20 A / 30 V caps, the nominal voltage fallback, charging,
+  missing, non-finite, bool and string currents rejected; trapezoid between PONGs; `dt` capped at
+  3 × `sample_interval_s`; unusable samples and zero/negative/NaN `dt` add nothing; pre-job
+  samples become `idle_baseline_w` and are not counted as measured.
+- Wired into the system (fake channels): `attempt_sent.predicted_energy_j` equals the model and
+  is committed; a successful attempt is charged its measured energy, a timeout/lost/error its
+  prediction, and a late result after a timeout is not charged twice; PONG battery samples feed
+  measured energy on the coordinator's clock; the scheduler skips a 15 % worker, announces it
+  once (`worker_ineligible_battery` + `ENERGY`), re-arms after recovery, schedules the charging
+  one; budget exhaustion is announced once and the work goes elsewhere; the scheduler refuses a
+  buggy policy's assignment beyond the budget; with every remote worker unaffordable and
+  `allow_local=false` the local worker takes over (`no_affordable_workers`); the local worker is
+  never gated or announced.
+- Policies (pure): `fastest` routes around an unaffordable worker and respects a worker's
+  headroom within one round; `round_robin` passes over an unaffordable worker;
+  `SchedulingContext.energy_j` matches the model.
+- Report and worker: per-worker `energy_pred_j`, `energy_meas_j`, `battery_start`, `budget_j`,
+  `idle_baseline_w`, the top-level `idle_baseline_w`, the snapshot fields, and no energy field
+  without the estimators; `--mock-charging` parses and makes the mock report charging.
+- E2E (real processes): workers at 80 %, 15 % and 15 % charging with `round_robin` → output
+  correct, the 15 % worker gets no attempt and exactly one `worker_ineligible_battery`, the
+  charging one gets work and has no budget, and the coordinator console shows `ENERGY`.
+
+Phase check P8 (gate step 17) runs the `hetero5` profile's exact worker flags plus a 15 % worker
+and a 15 % charging worker with `fastest` through the real CLI: output correct, every
+`attempt_sent` has `predicted_energy_j`, the 15 % worker gets no attempt and one
+`worker_ineligible_battery`, the coordinator console shows `ENERGY`, every worker has the
+energy report fields and the charging worker has no budget.

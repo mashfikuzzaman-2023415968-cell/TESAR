@@ -37,11 +37,12 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
 | `server.py` | `asyncio.start_server` with TLS; ban and connection limits right after TLS; handshake (first RTT sample); bandwidth probe; per-connection reader; live revocation |
 | `registry.py` | `WorkerRecord` per enrolled `worker_id` (survives reconnects); state machine; `STATE` lines |
 | `failure_detector.py` | PING keepalive (concurrent sends, each bounded by one interval), PONG bookkeeping, `HEARTBEAT` summaries with the estimates; a 0.25 s check loop for SUSPECT/DEAD, the attempt-timeout sweep and the probe timeout |
-| `scheduler.py` | Event-driven loop: wakes on any change or every 0.5 s; enforces capacity and validity of every policy decision; error cooldowns, trusted fallback, local takeover |
+| `scheduler.py` | Event-driven loop: wakes on any change or every 0.5 s; enforces capacity and validity of every policy decision; error cooldowns, trusted fallback, local takeover; battery floor, job energy budgets and a ledger re-check of every assignment (Phase 8, for every policy) |
 | `policies/` | Pure decision functions (`local`, `round_robin`, `fastest` now; `most_reliable`, `tesar` Phase 9) |
 | `netestimator.py` | Per-worker RTT (EWMA + minimum) and bandwidth (probe + passive samples), per-kind compression ratios |
 | `chunking.py` | Adaptive chunk size per worker: time target, loss tolerance under λ, min/max, row boundary |
-| `estimators.py` | One bundle of models (network, reputation) shared by server, dispatcher, scheduler, detector and report |
+| `estimators.py` | One bundle of models (network, reputation, energy) shared by server, dispatcher, scheduler, detector and report |
+| `energy.py` | Energy model `E = p_compute·compute + p_tx·transfer` per device class, job budgets (`capacity·pct·max_job_energy_pct`, fixed at first sight; none while charging or for an unknown level), the per-attempt ledger (commit on send, settle once: measured if answered, prediction if failed) and measured energy from PONG battery current |
 | `dispatcher.py` | Attempts: send, result checks (ownership, late rules, integrity, schema, staleness), accept, requeue, cancel, timeouts, error backoff |
 | `reputation.py` | Beta reputation per `worker_id` (decay, per-kind failure weights), failure rate λ = −ln(1−p)/T, task reliability R = rep·e^(−λ·t), battery eligibility |
 | `job.py`, `job_builder.py` | Task DAG and its construction (Phase 2) |
@@ -96,6 +97,8 @@ line (spec Section 10 and 6.5). This is the single place where the mapping is ke
 | `worker_cooldown` | — (the `TASK_RESULT status=error` line before it) | coord | 5 |
 | `probe_done` | `PROBE`, `PROBE_ACK` (with the measured bandwidth), `STATE PROBING→ACTIVE` | both | 6 |
 | `reputation_low` | `REPUTATION rep=… λ=…/s` (warning, once per downward crossing of 0.3) | coord | 7 |
+| `worker_ineligible_battery` | `ENERGY battery below floor; no new tasks pct=… floor=…` (warning, once per job; again after recovery) | coord | 8 |
+| `energy_budget_exhausted` | `ENERGY job energy budget exhausted; no new tasks spent=…J budget=…J` (warning, once per job) | coord | 8 |
 | `verify_started`, `verify_result`, `worker_quarantined` | `VERIFY`, `STRIKE`, `REPAIR` | coord | 10 |
 | `dashboard_started` | `HTTP`, `WS_OPEN`, `WS_CLOSE` | coord | 11 |
 

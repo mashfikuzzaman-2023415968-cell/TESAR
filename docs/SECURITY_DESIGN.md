@@ -251,12 +251,34 @@ join code would make the phone unable to connect. `network.advertise_host` or `-
   handshake and on every PONG (Phase 4/5); a worker that lies "charging" only bypasses the
   floor on its own battery.
 
+## Phase 8 controls (in place): protecting volunteers' batteries
+
+* **A safety rule, enforced for every policy:** the scheduler drops remote workers below
+  `workers.min_battery_pct` (unless charging) or unable to afford the next ready task, and
+  re-checks every assignment a policy returns against the live energy ledger (commitments of
+  the sends just made included). A buggy or future policy cannot overspend a device's budget;
+  `fastest` and `round_robin` also route around unaffordable workers themselves. The worker
+  keeps its own `--min-battery` floor (Phase 3) as a second, independent line of defence.
+* **Self-reported battery values are capped:** the level was already clamped to [0, 100] at
+  the handshake and on every PONG; for measured energy the current is capped at 20 A and the
+  voltage at 30 V, a missing or non-positive voltage falls back to `nominal_voltage_v`,
+  non-numeric or non-finite currents (and bools) are ignored, and `dt` comes from the
+  coordinator's clock, capped at 3 × `sample_interval_s`, so silence or a skewed worker clock
+  cannot invent energy. Predicted times that are negative or non-finite count as 0, and the
+  ledger ignores non-finite or negative amounts (hostile-value tests in `tests/test_energy.py`).
+* **What a lying worker gains:** a worker claiming `charging` or `device_class: laptop` gets
+  no budget or a larger one, but the only battery it can drain that way is its own; it cannot
+  affect other devices' budgets. Measured energy is reported, never used for scheduling, so
+  fake current readings change no decision.
+* **Every attempt is charged once:** a late result after a timeout finds its attempt already
+  settled; failed attempts are charged their prediction (conservative).
+
 ## Controls still to come (spec S.12)
 
 | Phase | Controls | Tests |
 |---|---|---|
 | 2 | Kernels enforce `max_task_params` even when called directly; result schema validators | task-parameter and json-result validation tests |
-| 8–9 | Clamping of self-reported values in the energy model; bounded queues | hostile-value tests in each module |
+| 9 | Clamping of self-reported values in the policies; bounded queues | hostile-value tests in each module |
 | 10 | Collusion-resistant verification; quarantine that survives reconnects | collusion test in `test_e2e_malicious.py` |
 | 11 | Dashboard: admin token login, sessions, CSRF, Origin/Host checks, CSP and headers, safe DOM rendering, hardened HTTP/WebSocket parser | `test_sec_dashboard.py`, `test_sec_http.py`, `property/test_fuzz_http.py` |
 | 12 | Worker package without secrets, QR enrollment, published zip hash, `--diag` never prints secrets | packaging tests |
