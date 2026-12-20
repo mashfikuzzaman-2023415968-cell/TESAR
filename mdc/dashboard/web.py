@@ -161,25 +161,46 @@ def json_body(req: Request) -> dict[str, Any]:
 
 @dataclass(eq=False)  # identity semantics: clients live in a set
 class PushClient:
-    """One connected browser: its socket and bounded outgoing queue."""
+    """One connected browser: its socket and bounded outgoing queue.
+
+    Events and state messages share one bound of :data:`QUEUE_MAX`. A state message carries only
+    the tiles that changed since the previous tick, so a client that lost one is marked
+    ``resync`` and its next state message carries the whole grid again.
+    """
 
     ws: WebSocket
     queue: deque[dict[str, Any]] = field(default_factory=deque)
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     dropped: int = 0
+    resync: bool = False
+
+    def _drop(self) -> None:
+        self.dropped += 1
+        self.ws.dropped = self.dropped
 
     def offer_event(self, event: dict[str, Any]) -> None:
         """Queue an event unless the queue is full (then count it as dropped)."""
         if len(self.queue) >= QUEUE_MAX:
-            self.dropped += 1
-            self.ws.dropped = self.dropped
+            self._drop()
             return
         self.queue.append({"kind": "event", "data": event})
         self.wake.set()
 
-    def offer_state(self, update: dict[str, Any]) -> None:
-        """Queue a state message (always; it carries the dropped count)."""
-        self.queue.append({"kind": "state", "data": {**update, "dropped": self.dropped}})
+    def offer_state(self, update: dict[str, Any], full_grid: Callable[[], dict[str, Any]]) -> None:
+        """Queue a state message (with ``dropped``) unless the queue is full.
+
+        ``full_grid()`` returns ``{"grid", "tiles"}``; it is called only for a client that
+        missed a state message, so the common case costs nothing extra.
+        """
+        if len(self.queue) >= QUEUE_MAX:
+            self._drop()
+            self.resync = True
+            return
+        data = {**update, "dropped": self.dropped}
+        if self.resync:
+            data.update(full_grid())
+            self.resync = False
+        self.queue.append({"kind": "state", "data": data})
         self.wake.set()
 
 
@@ -274,7 +295,11 @@ class DashboardApp:
                 log.exception("dashboard state update failed")
                 continue
             for client in list(self.clients):
-                client.offer_state(update)
+                client.offer_state(update, self._full_grid)
+
+    def _full_grid(self) -> dict[str, Any]:
+        state = self.backend.state()
+        return {"grid": state["grid"], "tiles": state["tiles"]}
 
     # ------------------------------------------------------------ checks
 
@@ -522,6 +547,12 @@ class DashboardApp:
             while client.queue and not client.ws.closed:
                 message = client.queue.popleft()
                 try:
-                    await client.ws.send_json(message)
+                    # A peer that stops reading would block this send (and its pings, which
+                    # share the write lock) forever: give it the pong timeout, then drop it.
+                    async with asyncio.timeout(client.ws.pong_timeout_s):
+                        await client.ws.send_json(message)
+                except TimeoutError:
+                    client.ws.writer.transport.abort()
+                    return
                 except (ConnectionError, OSError):
                     return

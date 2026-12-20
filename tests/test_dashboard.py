@@ -342,8 +342,59 @@ def test_slow_client_queue_is_bounded_and_counts_drops() -> None:
     assert client.dropped == 5
     assert client.ws.dropped == 5
     assert client.queue[0]["data"]["i"] == 0  # oldest kept, delivered first
-    client.offer_state({"job": {}})
-    assert client.queue[-1] == {"kind": "state", "data": {"job": {}, "dropped": 5}}
+    full_calls: list[int] = []
+
+    def full_grid() -> dict[str, Any]:
+        full_calls.append(1)
+        return {"grid": {"rows": 1, "cols": 1}, "tiles": [["v", 0, True, 1]]}
+
+    # State messages share the bound: a full queue drops them too and marks a resync.
+    client.offer_state({"job": {}}, full_grid)
+    assert len(client.queue) == QUEUE_MAX
+    assert client.dropped == 6
+    assert client.resync
+    client.queue.popleft()
+    client.offer_state({"job": {}, "tiles_changed": []}, full_grid)
+    assert client.queue[-1] == {
+        "kind": "state",
+        "data": {
+            "job": {},
+            "tiles_changed": [],
+            "dropped": 6,
+            "grid": {"rows": 1, "cols": 1},
+            "tiles": [["v", 0, True, 1]],
+        },
+    }
+    assert not client.resync
+    client.queue.popleft()
+    client.offer_state({"job": {}}, full_grid)
+    assert client.queue[-1] == {"kind": "state", "data": {"job": {}, "dropped": 6}}
+    assert len(full_calls) == 1  # the whole grid is built only for the resync
+
+
+async def test_a_client_that_stops_reading_is_dropped(tmp_state_dir: Path) -> None:
+    """A stalled reader cannot hold a send (and the queue) forever: dropped after the timeout."""
+    async with running_dashboard(tmp_state_dir, ws_ping_s=20.0, ws_timeout_s=0.5) as fx:
+        cookie, _ = await login(fx)
+        _, ws = await WsClient.connect(fx.port, cookie=cookie)
+        assert ws is not None
+        try:
+            for _ in range(50):
+                if fx.dashboard.app.clients:
+                    break
+                await asyncio.sleep(0.02)
+            assert fx.dashboard.app.clients
+            # ~30 MB never read: more than every socket buffer on the way can hold.
+            filler = "x" * 30_000
+            for i in range(QUEUE_MAX):
+                fx.backend.emit({"type": "bulk", "i": i, "pad": filler})
+            for _ in range(250):
+                if not fx.dashboard.app.clients:
+                    break
+                await asyncio.sleep(0.02)
+            assert not fx.dashboard.app.clients
+        finally:
+            await ws.close()
 
 
 async def test_too_many_websockets_get_503(tmp_state_dir: Path) -> None:

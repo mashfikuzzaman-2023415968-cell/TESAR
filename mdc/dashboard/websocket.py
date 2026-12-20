@@ -58,6 +58,8 @@ CLOSE_UNSUPPORTED = 1003
 CLOSE_NO_STATUS = 1005
 # Reported (never sent) when the peer vanished without a close frame (RFC 6455 7.1.5).
 CLOSE_ABNORMAL = 1006
+# How long a close frame may wait for the write lock before the socket is aborted anyway.
+CLOSE_SEND_S = 1.0
 CLOSE_INVALID_DATA = 1007
 CLOSE_TOO_BIG = 1009
 
@@ -268,11 +270,16 @@ class WebSocket:
         while not self.closed:
             await asyncio.sleep(self.ping_interval_s)
             if time.monotonic() - self._last_seen > self.pong_timeout_s:
-                await self.close(CLOSE_GOING_AWAY)
+                # The close frame waits for the write lock, which a blocked send may hold:
+                # try briefly, then abort regardless.
+                with contextlib.suppress(Exception):
+                    async with asyncio.timeout(CLOSE_SEND_S):
+                        await self.close(CLOSE_GOING_AWAY)
                 self.writer.transport.abort()
                 return
             with contextlib.suppress(Exception):
-                await self._send_frame(OP_PING, b"")
+                async with asyncio.timeout(self.ping_interval_s):
+                    await self._send_frame(OP_PING, b"")
 
     async def run(self, on_text: TextHandler | None = None) -> int:
         """Read frames until the connection ends; return the close code."""

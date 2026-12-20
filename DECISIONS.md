@@ -592,3 +592,13 @@ State-changing routes need `Content-Type: application/json` (415 otherwise), exc
 **2026-12-21 — Phase 11 — Field order of the `HTTP` NET line.** `method status bytes ms path`:
 the path comes last because control paths carry a worker id and a long line is cut at 160
 characters; cutting the path keeps the status and timing readable (found in the manual run).
+
+**2026-12-21 — Phase 11 — A browser that stops reading is dropped, and state messages share the
+queue bound.** Found while writing the security design: state messages were queued without a
+bound, and a blocked send held the write lock that pings and the close frame need, so a client
+that stopped reading kept its socket and a growing queue forever. Now events and state messages
+share the 1000-message bound (a client that missed a state message gets the whole grid in its
+next one, because state messages carry only changed tiles), a send that cannot finish within the
+pong timeout (40 s) aborts the socket, and the pinger aborts after the pong timeout without
+waiting for the lock. `test_slow_client_queue_is_bounded_and_counts_drops` (written in this phase)
+was tightened in place to assert the bound for state messages.

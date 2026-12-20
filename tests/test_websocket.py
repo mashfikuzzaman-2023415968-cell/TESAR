@@ -410,3 +410,24 @@ async def test_peer_vanishing_is_reported_as_1006() -> None:
     closed = find(parse_output(stream.getvalue()), "WS_CLOSE")
     assert closed
     assert closed[0].fields["code"] == str(CLOSE_ABNORMAL)
+
+
+async def test_silent_peer_is_dropped_even_while_a_send_holds_the_lock() -> None:
+    """The pong timeout aborts the socket even if a blocked send keeps the write lock."""
+    app = EchoApp(ping_s=0.1, timeout_s=0.3)
+    async with echo_server(app) as (srv, _):
+        client = await connect(srv.port)
+        try:
+            for _ in range(50):
+                if app.sockets:
+                    break
+                await asyncio.sleep(0.02)
+            ws = app.sockets[0]
+            await ws._lock.acquire()  # as if a send were stuck in drain()
+            try:
+                assert await client.at_eof(timeout=5)
+                assert ws.closed
+            finally:
+                ws._lock.release()
+        finally:
+            await client.close()
