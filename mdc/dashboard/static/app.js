@@ -1178,12 +1178,20 @@
     $("workers-cards").hidden = !cardsView;
     $("workers-table-wrap").hidden = cardsView;
     if (cardsView) {
+      // The rebuild replaces every card: remember the focused control to give focus back.
+      var focused = document.activeElement;
+      var label = $("workers-cards").contains(focused) ? focused.getAttribute("aria-label") : null;
       var cards = sortedWorkers().map(workerCard);
       $("workers-cards").replaceChildren.apply($("workers-cards"), cards);
       if (S.openMenu !== null) {
         var openMenu = document.querySelector(".worker .menu:not([hidden]) .menu-item");
         if (openMenu) {
           openMenu.focus();
+        }
+      } else if (label) {
+        var again = $("workers-cards").querySelector('[aria-label="' + CSS.escape(label) + '"]');
+        if (again) {
+          again.focus();
         }
       }
     } else {
@@ -1391,12 +1399,14 @@
     $("f-policy").addEventListener("change", syncForm);
     $("f-alpha").addEventListener("input", syncForm);
     $("job-form").addEventListener("submit", submitJob);
-    $("job-drawer").addEventListener("keydown", function (evt) {
-      if (evt.key === "Escape") {
+    // Esc closes the drawer wherever focus is (a click on its text moves focus to <body>).
+    document.addEventListener("keydown", function (evt) {
+      if (evt.key === "Escape" && !$("job-drawer").hidden) {
         evt.preventDefault();
         closeDrawer();
-        return;
       }
+    });
+    $("job-drawer").addEventListener("keydown", function (evt) {
       if (evt.key !== "Tab") {
         return;
       }
@@ -1440,7 +1450,8 @@
       }
     });
     document.addEventListener("click", function (evt) {
-      if (!evt.target.closest(".menu-wrap")) {
+      // A target already removed by its own handler (Crash -> confirm step) was inside a menu.
+      if (evt.target.isConnected && !evt.target.closest(".menu-wrap")) {
         if (!menu.hidden) {
           menu.hidden = true;
           accountBtn.setAttribute("aria-expanded", "false");
