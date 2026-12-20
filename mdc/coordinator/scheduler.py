@@ -52,6 +52,11 @@ its primary was sent, so a dropped primary never leaves an orphan replica.
 
 The trusted local worker is exempt from all three.
 
+Verification (Phase 10): pending checks are dispatched first in every round,
+before the policy runs and even when nothing is READY (a job waits for its
+last checks), through :meth:`Verifier.dispatch`; a remote verifier passes the
+battery floor and the live energy ledger like any work.
+
 The loop is stopped with a flag plus a wake-up plus cancellation, never
 cancellation alone, and waits with :func:`wait_event` (``asyncio.wait_for``
 can swallow a cancellation on Python 3.11, CPython gh-86296).
@@ -278,6 +283,26 @@ class Scheduler:
                 usable.add(record.worker_id)
         return usable
 
+    def _dispatch_checks(self, job: Job) -> int:
+        """Send pending verification checks (Phase 10) through the verifier.
+
+        A remote verifier must pass the same battery floor and energy ledger as
+        any work; the trusted local worker is exempt, as everywhere.
+        """
+        verifier = getattr(self.dispatcher, "verifier", None)
+        if verifier is None:
+            return 0
+        floor = self.cfg.workers.min_battery_pct
+        energy = self.estimators.energy
+
+        def usable(record: WorkerRecord, ids: tuple[str, ...]) -> bool:
+            return battery_eligible(record.battery, floor) and energy.affordable(
+                record, self.estimators.chunk_energy_j(job, ids, record)
+            )
+
+        sent: int = verifier.dispatch(self.capacity, usable)
+        return sent
+
     def _local_view(self, now: float) -> WorkerView | None:
         """The trusted local worker's view whatever its state (TESAR's T_loc, Phase 9)."""
         local = next((r for r in self.registry if r.trusted), None)
@@ -310,11 +335,14 @@ class Scheduler:
         job = self.job
         if job is None:
             return 0
+        # Phase 10: checks go out before policy work, even when nothing is READY.
+        checks = self._dispatch_checks(job)
         ready = job.ready_tasks()
         if not ready or not self.eligible():
-            return 0
+            return checks
         self.rounds += 1
         reserved, sent = self._fallback(job, ready)
+        sent += checks
         ready = [t for t in ready if t.task_id not in reserved]
         if not ready:
             return sent
@@ -354,7 +382,7 @@ class Scheduler:
                 or any(job.tasks[t].status not in RUNNABLE for t in ids)
             ):
                 continue
-            if assignment.purpose == "replica" and not all(job.inflight_attempts(t) for t in ids):
+            if assignment.purpose == "replica" and not all(job.work_inflight(t) for t in ids):
                 continue  # its primary was not sent (dropped by a check): no orphan replicas
             if any(a.worker_id == record.worker_id for t in ids for a in job.inflight_attempts(t)):
                 continue  # a second copy must run on a different device

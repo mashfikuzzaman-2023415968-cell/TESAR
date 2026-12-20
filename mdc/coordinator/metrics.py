@@ -21,6 +21,7 @@ from mdc.coordinator.dispatcher import TrafficCounters
 from mdc.coordinator.estimators import Estimators
 from mdc.coordinator.job import Job
 from mdc.coordinator.registry import Registry, WorkerRecord
+from mdc.coordinator.verifier import CHECK_PURPOSES, Verifier
 from mdc.tasks.base import compute_seconds
 
 FINAL_STAGE = 3  # stage 3 always runs on the coordinator
@@ -39,11 +40,23 @@ def wasted_work_s(job: Job) -> float:
     """Compute time of attempts whose results were not used (excluding verification)."""
     total_ms = 0.0
     for attempt in job.attempts.values():
-        if attempt.purpose == "verify" or attempt.status in {"ok", "late_accepted"}:
+        if attempt.purpose in CHECK_PURPOSES or attempt.status in {"ok", "late_accepted"}:
             continue
         if attempt.compute_ms is not None:
             total_ms += attempt.compute_ms
     return total_ms / 1000.0
+
+
+def verification_overhead_pct(job: Job) -> float:
+    """Verification compute time / all answered compute time, in percent (Phase 10)."""
+    check_ms = total_ms = 0.0
+    for attempt in job.attempts.values():
+        if attempt.compute_ms is None or attempt.status not in {"ok", "late_accepted"}:
+            continue
+        total_ms += attempt.compute_ms
+        if attempt.purpose in CHECK_PURPOSES:
+            check_ms += attempt.compute_ms
+    return round(100.0 * check_ms / total_ms, 3) if total_ms > 0 else 0.0
 
 
 def busy_seconds(job: Job) -> dict[str, tuple[float, float]]:
@@ -72,7 +85,7 @@ class RunTiming:
     local_estimate_s: float
 
 
-def build_report(
+def build_report(  # noqa: PLR0913 - one source per model; each phase adds its own
     job: Job,
     cfg: Config,
     registry: Registry,
@@ -81,6 +94,8 @@ def build_report(
     outcome: dict[str, Any],
     seed: int,
     estimators: Estimators | None = None,
+    *,
+    verifier: Verifier | None = None,
 ) -> dict[str, Any]:
     """All metrics of one run (keys per spec 11.3)."""
     makespan_s, local_estimate = timing.makespan_s, timing.local_estimate_s
@@ -101,6 +116,8 @@ def build_report(
             "failed": record.failed,
             "wrong": record.wrong,
             "strikes": record.strikes,
+            "verified_ok": record.verified_ok,
+            "trusted_verified": record.trusted_verified,
             "state": record.state.value,
             "compute_s": round(compute_s, 4),
             "transfer_s": round(transfer_s, 4),
@@ -146,6 +163,10 @@ def build_report(
         "attempts_late": statuses["late"] + statuses["late_accepted"],
         "attempts_cancelled": statuses["cancelled"],
         "wasted_work_s": round(wasted_work_s(job), 4),
+        # Phase 10: verification has its own fields (attempts_* count work only)
+        "verification_enabled": cfg.verification.enabled,
+        "verification_overhead_pct": verification_overhead_pct(job),
+        **(verifier.report_fields() if verifier is not None else {}),
         "wrong_results_reached_final": outcome.get("wrong_results_reached_final"),
         "output_correct": outcome.get("output_correct"),
         "differing_pixels": outcome.get("differing_pixels"),

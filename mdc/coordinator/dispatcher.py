@@ -72,7 +72,15 @@ NET line, as are ``INTEGRITY_FAIL``, ``INVALID``, ``TIMEOUT``, ``RETRY``,
 ``LATE`` and (Phase 9) ``REPLICA``, which gives the reason for every extra
 copy (``R=0.71 < target 0.90``); ``TASK_ASSIGN`` shows ``purpose=``. An error
 backoff is the ``worker_cooldown`` event; the ``TASK_RESULT status=error``
-line before it is what the console shows. Attempt ids are
+line before it is what the console shows.
+
+Verification (Phase 10, :mod:`mdc.coordinator.verifier`): every stored work
+result goes to :meth:`Verifier.on_accepted`; ``verify``/``tiebreak`` results
+pass the same validation and go to :meth:`Verifier.on_check_result` instead of
+being stored; a copy that is no longer needed (cancelled, late, or a chunk
+partly delivered by another worker) is still decoded and compared for free
+(:meth:`Verifier.free_compare`); a result from a QUARANTINED worker is ignored
+and security-logged (``result_from_quarantined``). Attempt ids are
 shown as their first 12 characters (``att_`` + 8 hex digits): a prefix of the
 full id in ``events.jsonl`` and on the worker's console, short enough that the
 line's other fields fit in the 160-character limit (see DECISIONS.md).
@@ -85,7 +93,7 @@ import contextlib
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 
@@ -98,13 +106,18 @@ from mdc.common.ratelimit import SlidingCounter
 from mdc.common.timeutil import monotonic
 from mdc.common.validation import ValidationError, clamp_durations, validate_json_result
 from mdc.coordinator.estimators import Estimators
-from mdc.coordinator.job import Attempt, Job
+from mdc.coordinator.job import WORK_PURPOSES, Attempt, Job
 from mdc.coordinator.policies.base import Assignment, predict_seconds
-from mdc.coordinator.registry import Registry, WorkerRecord
+from mdc.coordinator.registry import Registry, WorkerRecord, WorkerState
 from mdc.coordinator.reputation import battery_eligible
 from mdc.coordinator.security_log import SecurityLog
 
+if TYPE_CHECKING:
+    from mdc.coordinator.verifier import Verifier
+
 log = logging.getLogger(__name__)
+
+CHECK_PURPOSES = frozenset({"verify", "tiebreak"})
 
 UNSOLICITED_PER_MINUTE = 3
 MEASURED_STATUSES = frozenset({"ok", "late"})  # a result arrived: charge measured times
@@ -176,6 +189,12 @@ class Dispatcher:
         self.traffic = TrafficCounters()
         self._attempt_session: dict[str, str] = {}
         self._send_tasks: set[asyncio.Task[None]] = set()
+        self.verifier: Verifier | None = None  # Phase 10, set by attach_verifier
+
+    def attach_verifier(self, verifier: Verifier) -> None:
+        """Connect the verifier both ways (it sends checks through this dispatcher)."""
+        self.verifier = verifier
+        verifier.attach(self)
 
     def start_job(self, job: Job) -> None:
         """Attach the job whose tasks are dispatched from now on."""
@@ -339,7 +358,7 @@ class Dispatcher:
         why = f"R={group:.2f} < target {target:.2f}" if group is not None else "extra copy"
         copies = 0
         if self.job is not None:
-            copies = len(self.job.inflight_attempts(attempt.task_ids[0]))
+            copies = len(self.job.work_inflight(attempt.task_ids[0]))
         self.netlog.local(peer, "REPLICA", why, attempt=shown_id(attempt.attempt_id), copies=copies)
 
     async def _write(self, channel: Channel, msg: P.Message, attempt: Attempt) -> None:
@@ -412,9 +431,16 @@ class Dispatcher:
             )
 
     def _requeue_and_announce(self, attempt: Attempt) -> None:
-        """Requeue a failed attempt's tasks; a RETRY line for each one that is runnable again."""
+        """Requeue a failed attempt's tasks; a RETRY line for each one that is runnable again.
+
+        A failed check attempt instead goes back to the verifier's queue.
+        """
         job = self.job
         if job is None:
+            return
+        if attempt.purpose in CHECK_PURPOSES:
+            if self.verifier is not None:
+                self.verifier.on_check_failed(attempt)
             return
         for tid in attempt.task_ids:
             if job.requeue(tid) and self.netlog is not None:
@@ -500,6 +526,16 @@ class Dispatcher:
             reason=reason,
         )
         self._send_cancel(attempt, reason)
+        if attempt.purpose in CHECK_PURPOSES and self.verifier is not None:
+            self.verifier.on_check_failed(attempt)
+
+    def cancel_and_requeue(self, attempt: Attempt, reason: str) -> None:
+        """Cancel an in-flight attempt whose worker may not finish it (quarantine)."""
+        if attempt.status != "inflight":
+            return
+        self.cancel(attempt, reason)
+        if attempt.purpose in WORK_PURPOSES:
+            self._requeue_and_announce(attempt)
 
     async def _quiet_send(self, channel: Channel, msg: P.Message) -> None:
         with contextlib.suppress(OSError, P.WireError, ConnectionError):
@@ -520,16 +556,34 @@ class Dispatcher:
         attempt = self._owned_attempt(channel, msg.header["attempt_id"])
         if job is None or attempt is None:
             return
+        record = self.registry.get(attempt.worker_id)
+        if record is not None and record.state is WorkerState.QUARANTINED:
+            # Its results are never used again (S.8 item 6); its attempts were cancelled.
+            self.security_log.emit(
+                "result_from_quarantined",
+                worker_id=attempt.worker_id,
+                attempt_id=attempt.attempt_id,
+            )
+            self._emit_late(attempt, accepted=False)
+            return
         if attempt.status != "inflight":
-            if self._late_result_wanted(job, attempt, msg):
+            if attempt.purpose in WORK_PURPOSES and self._late_result_wanted(job, attempt, msg):
                 output = self._decode(job, attempt, msg)
                 if output is not None:
                     self._accept(job, attempt, output, late=True)
                     return
             self._emit_late(attempt, accepted=False)
+            if attempt.purpose in WORK_PURPOSES and self.verifier is not None:
+                late_output = self._decode_unused(job, attempt, msg)
+                if late_output is not None:
+                    self.verifier.free_compare(attempt, late_output)
             return
         output = self._decode(job, attempt, msg)
-        if output is not None:
+        if output is None:
+            return
+        if attempt.purpose in CHECK_PURPOSES:
+            self._accept_check(job, attempt, output)
+        else:
             self._accept(job, attempt, output)
 
     @staticmethod
@@ -622,17 +676,52 @@ class Dispatcher:
             # An input of this chunk was invalidated after sending: stale result.
             self._finish(attempt, "late")
             self._emit_result(attempt, "late", total_s)
+            if attempt.purpose in CHECK_PURPOSES and self.verifier is not None:
+                self.verifier.on_check_failed(attempt)
             self.on_progress()
             return None
         return output
 
+    def _decode_unused(self, job: Job, attempt: Attempt, msg: P.Message) -> Any:
+        """Decode a result nobody waits for any more (free comparison, Phase 10).
+
+        Touches neither the attempt's status nor its energy settlement: it ended
+        already. Anything malformed or stale is simply not compared.
+        """
+        if msg.header["status"] != "ok" or not job.attempt_is_current(attempt):
+            return None
+        try:
+            return self._extract_output(job, attempt, msg)
+        except (P.IntegrityError, ValidationError):
+            return None
+
+    def _accept_check(self, job: Job, attempt: Attempt, output: Any) -> None:
+        """A verify/tiebreak result: bookkeeping like any answered attempt, then judging."""
+        self._finish(attempt, "ok")
+        self.reputation.record_success(attempt.worker_id)
+        self.reputation.record_attempt(attempt.worker_id, False, attempt.predicted_s)
+        record = self.registry.get(attempt.worker_id)
+        if record is not None:
+            record.note_success()
+            work = sum(job.tasks[t].work_units for t in attempt.task_ids)
+            record.observe_speed(
+                job.tasks[attempt.task_ids[0]].kind, attempt.compute_ms or 0.0, work
+            )
+        self._emit_result(attempt, "ok", (attempt.result_t or 0.0) - (attempt.sent_t or 0.0))
+        if self.verifier is not None:
+            self.verifier.on_check_result(attempt, output)
+        self.on_progress()
+
     def _accept(self, job: Job, attempt: Attempt, output: Any, late: bool = False) -> None:
         """Store the result (first result wins), update estimates, cancel duplicates."""
+        producer = self.registry.get(attempt.worker_id)
+        # The trusted local worker is the ground truth: its results count as verified.
+        trusted = producer is not None and producer.trusted
         if isinstance(output, np.ndarray):
-            accepted = job.apply_chunk_output(attempt.task_ids, output, attempt.worker_id)
+            accepted = job.apply_chunk_output(attempt.task_ids, output, attempt.worker_id, trusted)
         else:
             first = attempt.task_ids[0]
-            accepted = [first] if job.mark_done(first, output, attempt.worker_id) else []
+            accepted = [first] if job.mark_done(first, output, attempt.worker_id, trusted) else []
         self._finish(attempt, "late_accepted" if late else "ok")
         self.reputation.record_success(attempt.worker_id)
         if not late:  # a late attempt already counted once, as a timeout
@@ -670,8 +759,12 @@ class Dispatcher:
                 verified=job.tasks[tid].verified,
             )
         for tid in attempt.task_ids:
-            for other in job.inflight_attempts(tid):
+            for other in job.work_inflight(tid):  # checks of these tasks keep running
                 self.cancel(other, "task already done")
+        if self.verifier is not None:
+            self.verifier.on_accepted(attempt, accepted)
+            if len(accepted) < len(attempt.task_ids):
+                self.verifier.free_compare(attempt, output)
         self.on_progress()
 
     def _extract_output(self, job: Job, attempt: Attempt, msg: P.Message) -> Any:
@@ -789,7 +882,10 @@ class Dispatcher:
             )
         if count > UNSOLICITED_PER_MINUTE:
             record = self.registry.get(channel.worker_id)
-            if record is not None:
+            if record is not None and self.verifier is not None:
+                # One strike rule for every cause (quarantine at the threshold).
+                self.verifier.strike(record, "too many unsolicited results; disconnecting")
+            elif record is not None:
                 record.strikes += 1
                 self.events.emit(
                     "worker_strike", worker_id=record.worker_id, strikes=record.strikes
