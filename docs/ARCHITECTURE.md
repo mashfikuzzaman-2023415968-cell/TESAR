@@ -38,7 +38,7 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
 | `registry.py` | `WorkerRecord` per enrolled `worker_id` (survives reconnects); state machine; `STATE` lines |
 | `failure_detector.py` | PING keepalive (concurrent sends, each bounded by one interval), PONG bookkeeping, `HEARTBEAT` summaries with the estimates; a 0.25 s check loop for SUSPECT/DEAD, the attempt-timeout sweep and the probe timeout |
 | `scheduler.py` | Event-driven loop: wakes on any change or every 0.5 s; enforces capacity and validity of every policy decision; error cooldowns, trusted fallback, local takeover; battery floor, job energy budgets and a ledger re-check of every assignment (Phase 8, for every policy) |
-| `policies/` | Pure decision functions (`local`, `round_robin`, `fastest` now; `most_reliable`, `tesar` Phase 9) |
+| `policies/` | Pure decision functions: `local`, `round_robin`, `fastest`, `most_reliable` and `tesar` (cost `α·speed + (1−α)·κ·(−ln R)` per tile, replicas below `reliability_target`; Phase 9). `milp_offline.py` is an offline CLI (pulp + HiGHS) that compares the greedy rule with the MILP optimum on a run's `snapshot.json` |
 | `netestimator.py` | Per-worker RTT (EWMA + minimum) and bandwidth (probe + passive samples), per-kind compression ratios |
 | `chunking.py` | Adaptive chunk size per worker: time target, loss tolerance under λ, min/max, row boundary |
 | `estimators.py` | One bundle of models (network, reputation, energy) shared by server, dispatcher, scheduler, detector and report |
@@ -58,7 +58,9 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
 2. The scheduler wakes up, collects eligible workers (ACTIVE and
    `len(inflight) < slots + prefetch`), gives each the network estimates, asks the policy
    and re-checks each assignment. `fastest` sizes a chunk per worker (`chunking.py`) and
-   compares predicted time per tile.
+   compares predicted time per tile. `tesar` (the default) compares the per-tile cost of speed and
+   unreliability and may add replicas of a chunk on other devices. A replica is sent only if its
+   primary was, and never on a device that already runs a copy.
 3. The dispatcher packs the chunk input, records an `Attempt` and writes `TASK_ASSIGN` in a
    background task (a slow link never blocks scheduling).
 4. Each `TASK_RESULT` passes the ownership, lateness, integrity, schema and staleness checks
@@ -83,7 +85,7 @@ line (spec Section 10 and 6.5). This is the single place where the mapping is ke
 | — (limits, bans) | `REFUSE` (reason `limit`, `per_ip_limit`, `ban`) | coord | 4 |
 | `worker_connected` | `ACCEPT`, `HELLO`, `WELCOME` | coord | 4 |
 | `worker_state` | `STATE` (warning for SUSPECT, DEAD, QUARANTINED) | coord | 4 |
-| `attempt_sent` | `TASK_ASSIGN` | both | 3/4 |
+| `attempt_sent` | `TASK_ASSIGN` (`purpose=primary\|replica` from Phase 9; `cost` in the event); `REPLICA R=… < target …` for each replica | both | 3/4, 9 |
 | `attempt_result` | `TASK_RESULT` (and `INTEGRITY_FAIL` / `INVALID` before a failed one) | both | 3/4 |
 | `attempt_cancelled` | `TASK_CANCEL` | both | 3/4 |
 | `attempt_late` | `LATE accepted` / `LATE ignored` | coord | 4/5 |

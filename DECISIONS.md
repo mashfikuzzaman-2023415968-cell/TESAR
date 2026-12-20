@@ -344,3 +344,104 @@ sees what the live check used.
 **2026-12-20 — Phase 8 — The battery floor stays in `Scheduler.eligible()`.** Phase 7 already
 applied `battery_eligible` there; Phase 8 adds the once-per-job announcement in the scheduling
 round instead of a second floor check, so there is one rule in one place.
+
+**2026-12-20 — Phase 9 — `cost` is `null` for policies without a cost model.** Only `tesar`
+computes a cost, so `attempt_sent.cost` is a number for its attempts and `null` for `local`,
+`round_robin`, `fastest`, `most_reliable` and the local fallback. A made-up number (predicted
+time, say) would look like a TESAR cost in the analysis and is never written.
+
+**2026-12-20 — Phase 9 — `most_reliable` compares `R(chunk, d)`, `tesar` compares per tile.**
+The spec says "choose max `R(task, d)`". With adaptive chunks a task travels in the chunk the
+device would get, so `most_reliable` compares `R` of that chunk (its predicted time covers the
+whole chunk). With λ > 0 a device offered a smaller chunk can then look more reliable; this is
+noted in the module docstring. `tesar` divides both terms by `n` (`(Ts/n)/T_loc` and `−ln R/n`),
+so its comparison is per tile, like `fastest`'s.
+
+**2026-12-20 — Phase 9 — `T_loc` when the local worker is busy or absent.** `T_loc` is the
+compute time (no transfer) on the trusted local worker, taken from its record even when it is
+busy, restarting or not allowed to compute (`SchedulingContext.local_view`). Without a local
+worker the mean benchmark of the eligible workers stands in; only ratios of times matter in the
+cost. `T_loc ≥ 1e-9` guards the division. The MILP uses the same rule (and the coordinator's own
+`local_bench_ms_per_unit` from the snapshot when no local record exists).
+
+**2026-12-20 — Phase 9 — Replicas run the primary's chunk.** A replica is offered exactly the
+primary's task ids (not its own adaptive chunk), so the copies can race for the same result and
+the first accepted one cancels the others. Candidates are every other allowed worker with a free
+slot that can afford that same chunk on top of the energy already given out this round; the
+battery floor and SUSPECT/QUARANTINED have already removed workers from the context. Copies are
+added in cost order until `1 − Π(1 − R_i) ≥ reliability_target` or `max_replicas` extra copies.
+No replica for a trusted primary (R = 0.9999) or when `replication` is false.
+
+**2026-12-20 — Phase 9 — An orphan replica is dropped.** The scheduler sends a replica only if its
+tasks already have an in-flight attempt, so if a re-check drops the primary (capacity, live energy
+ledger), its replicas are dropped too. The other re-checks (another device than every in-flight
+copy, live ledger) apply to replicas unchanged.
+
+**2026-12-20 — Phase 9 — Initial replication burst.** With priors 1/1 every new worker starts with
+rep 0.5, so R < 0.9 and early chunks get up to `max_replicas` extra copies until reputations
+grow (bounded by free slots and budgets). This is the spec's rule working as written. It is
+visible in the gate (`check_p9`: 19 replicas for 16 primaries on hetero5) and in the manual check.
+
+**2026-12-20 — Phase 9 — MILP instance.** The offline MILP and its greedy comparison use stage-1
+tiles only, chunk size 1, raw (uncompressed) bytes, no queue term inside `c[t,d]` (the makespan
+constraint adds the load), and only workers that were ACTIVE and above the battery floor in the
+snapshot (the local one only with `allow_local`). The greedy side is TESAR's rule simulated
+statically on the same predictions (queue wait = load so far / slots), so both are scored with
+the same objective. A budget missing from the snapshot is recomputed from the energy model; the
+trusted local worker never has one. The CLI exits 3 with a message when `pulp` is missing, and 2
+on an unreadable or unusable snapshot.
+
+**2026-12-20 — Phase 9 — pulp 3 and 4.** The lock installs pulp 3.3.2 on Python 3.11 and 4.3.1 on
+3.12+. pulp 4 removed `LpVariable(..., cat=)` in favour of `problem.add_variable(...)` and returns
+a stats object from `solve()`. `milp_offline` uses pulp as `Any` through `_new_var` and
+`_status_code` (`int(getattr(result, "status", result))`), so both CI jobs run the same MILP
+tests and neither skips them.
+
+**2026-12-20 — Phase 9 — Perf calibration.** `test_perf_smoke.py` times a fixed pure-Python
+reference loop first (the scheduler is pure Python; `run_benchmark` measures numpy) and multiplies
+the spec's limits by `max(1, measured / 0.020 s)`. A slower machine gets more time, a faster one
+never gets less strict limits. Each measurement is the median of 5 runs. Measured on the
+development machine: tesar round ≈ 5.5 ms (limit 20 ms), 10 MB round trip ≈ 67 ms (limit 200 ms).
+
+**2026-12-20 — Phase 9 — One shared energy prediction.** `Dispatcher.predict_energy_j` and
+`Scheduler.task_energy_j` both predicted a chunk's energy (review note on PR #9). They now call
+`Estimators.chunk_energy_j(job, task_ids, record)`, so the commitment and the re-check can never
+disagree.
+
+**2026-12-20 — Phase 9 — Chunking survives non-finite estimates.** `choose_chunk_tiles` (Phase 6)
+crashed with `ValueError`/`OverflowError` on a NaN speed or an infinite RTT (found by the new
+hostile-value tests). It now returns `min_chunk_tiles` for a non-finite per-tile time or RTT and
+clamps both floors to `[0, 10^9]`; finite inputs give the same result as before.
+
+**2026-12-20 — Phase 9 — Three earlier tests updated in place.**
+`test_coordinator_units.py::test_policies_not_built_yet_are_refused[tesar|most_reliable]` now
+asserts that each policy is built under its own name (like `[fastest]` since Phase 6), and still
+asserts that an unknown name is refused. `test_e2e_basic.py::test_coordinator_cli_refuses_the_default_policy_until_it_exists`
+now runs the default config (`tesar`) with the local worker only and asserts exit 0,
+`Policy: tesar` and `output_correct`. `test_coordinator_netlog.py` asserted that `TASK_ASSIGN`
+has no `purpose` field for a primary; spec Phase 9 makes it always show `purpose=primary|replica`,
+so it asserts `purpose == "primary"`. Names kept as the skip guard requires; no assertion
+weakened.
+
+**2026-12-20 — Phase 9 — `check_p8` not extended.** The PR #9 review suggested asserting that the
+charging worker got work. With `fastest` that depends on timing (a fast neighbour can take every
+tile), so it is not added to the gate; the deterministic `round_robin` e2e test
+`test_energy.py::test_e2e_low_battery_worker_gets_no_tasks` already asserts it.
+
+**2026-12-20 — Phase 9 — The online cost and the MILP objective weight speed differently.** Both
+are implemented exactly as the spec writes them, but they do not scale the same way. Summed over
+tasks, the online cost weighs speed by each task's queue-inclusive time over one tile's `T_loc`.
+The MILP weighs the makespan over the total local time `M_ref`, so it gives speed roughly `N/2`
+times less weight. At α = 0 and α = 1 the two agree (0 % gap on the `hetero_faulty6` snapshot).
+At α = 0.5 the greedy rule spreads work to fast but less reliable devices, which the MILP
+objective scores as worse (347 % gap on the same snapshot). The printed gap therefore measures
+objective mismatch as well as greedy sub-optimality. No formula was changed. Reconciling the two
+(for example dividing the MILP makespan term by `T_loc` per task, or calibrating κ per objective)
+is a design choice for the team once the paper's own objective is known (TESAR_ALIGNMENT.md,
+open questions).
+
+**2026-12-20 — Phase 9 — Replica hash comparison is left to Phase 10.** The spec says that if
+both copies finish, their hashes are compared "for free (counts as a verification — feed into
+Phase 10)". Phase 9 keeps the existing rules: the first accepted result wins and cancels the
+other copies, and a copy that still arrives is handled by the late rules. Comparing it with the
+accepted result belongs to the verifier in Phase 10.

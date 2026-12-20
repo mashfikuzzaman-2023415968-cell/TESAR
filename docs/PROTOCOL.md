@@ -227,7 +227,7 @@ unverified name is never shown; from `WELCOME` on the peer is `name@ip`):
 2026-12-19 14:03:22.425  NET  coord         →  phone-a@192.168.0.23   WELCOME       session=s_9f2c… verified=ok rtt=12ms slots=1 trusted=false
 2026-12-19 14:03:22.438  NET  coord         ·  192.168.0.31:40112     AUTH_FAIL     bad MAC reason=auth fails=1
 2026-12-19 14:03:22.451  NET  coord         →  192.168.0.31:40112     REJECT        reason=auth
-2026-12-19 14:03:25.902  NET  coord         →  phone-a@192.168.0.23   TASK_ASSIGN   attempt=att_71c03e9a tiles=1 bytes=12.4KB timeout=3.0s
+2026-12-19 14:03:25.902  NET  coord         →  phone-a@192.168.0.23   TASK_ASSIGN   attempt=att_71c03e9a tiles=1 bytes=12.4KB purpose=primary timeout=3.0s
 2026-12-19 14:03:27.330  NET  coord         ←  phone-a@192.168.0.23   TASK_RESULT   attempt=att_71c03e9a status=ok bytes=5.9KB total=1428ms compute=1210ms
 ```
 The coordinator shows attempt ids as their first 12 characters, a prefix of the full id the
@@ -272,3 +272,17 @@ up. The worker's connection is untouched; it just gets no new tasks:
 2026-12-19 14:06:02.118  NET  coord         ·  old-phone@192.168.0.40  ENERGY       battery below floor; no new tasks pct=15% floor=20%
 2026-12-19 14:06:31.502  NET  coord         ·  phone-a@192.168.0.23   ENERGY        job energy budget exhausted; no new tasks spent=216J budget=216J
 ```
+
+Phase 9 makes `TASK_ASSIGN` always show `purpose=primary|replica` and adds one `REPLICA` line per
+extra copy with the reason: the combined reliability of the copies planned before it, below the
+target. `copies` counts the in-flight copies of the chunk including this one. The protocol frame
+is unchanged; a replica is an ordinary `TASK_ASSIGN` for the same tasks on another device, and the
+first accepted result cancels the others with `TASK_CANCEL`. From a real run (`hetero_faulty6`,
+`tesar`, one laptop):
+```
+2026-12-20 20:13:25.046  NET  coord         →  crasher-phone@127.0.0.1  TASK_ASSIGN   attempt=att_ec975c6d tiles=8 bytes=350.6KB purpose=primary timeout=3.0s
+2026-12-20 20:13:25.061  NET  coord         →  dropper-phone@127.0.0.1  TASK_ASSIGN   attempt=att_d85fa31f tiles=8 bytes=350.6KB purpose=replica timeout=3.0s
+2026-12-20 20:13:25.061  NET  coord         ·  dropper-phone@127.0.0.1  REPLICA       R=0.50 < target 0.90 attempt=att_d85fa31f copies=2
+```
+`events.jsonl` records each copy as an `attempt_sent` with `purpose` and `cost` (the TESAR cost
+of that device for that chunk; `null` for policies without a cost model).

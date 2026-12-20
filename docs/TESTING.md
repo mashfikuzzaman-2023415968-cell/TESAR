@@ -113,8 +113,9 @@ Run one layer: `python -m pytest -m security`. Run everything except slow layers
   lines with non-decreasing timestamps (R6); **R2**: the coordinator binds the machine's LAN
   address and a worker connects to it (skipped only without a non-loopback IPv4 interface); the
   real CLI (`--headless --run-job --exit-after-job`, banner, `coordinator-net.log`, `--no-color`);
-  exit status 2 for the default `tesar` policy (not built yet), insecure combinations and config
-  errors; insecure-dev mode on loopback.
+  the default config (`tesar`, Phase 9; exit status 2 "not available yet" until then) runs a small
+  job with the local worker to completion, insecure combinations and config errors; insecure-dev
+  mode on loopback.
 - `tests/test_concurrency.py` (e2e, **R3**) — six worker processes connect at once and all complete
   tasks; a client stalled mid-frame does not delay the other workers' PONGs (gap < 2 × ping
   interval) or their results, the event loop never lags > 100 ms, and the stalled client is closed
@@ -293,3 +294,52 @@ and a 15 % charging worker with `fastest` through the real CLI: output correct, 
 `attempt_sent` has `predicted_energy_j`, the 15 % worker gets no attempt and one
 `worker_ineligible_battery`, the coordinator console shows `ENERGY`, every worker has the
 energy report fields and the charging worker has no budget.
+
+## Phase 9 — Scheduling policies: fastest, most_reliable, TESAR (+ offline MILP)
+
+- `tests/test_policies.py`, choice (hand-built contexts): `most_reliable` and `fastest` disagree on
+  a fast-but-flaky vs slow-but-reliable pair; `tesar` with α = 1 makes exactly `fastest`'s
+  assignments and with α = 0 exactly `most_reliable`'s (fixed 1-tile chunks); α = 0.5 picks the
+  balanced device of three while the extremes pick the other two; every tesar assignment has a
+  finite cost; `most_reliable` ties go to the shorter prediction, then the worker id; λ makes a
+  long prediction less reliable.
+- Energy: an unaffordable device is never chosen even when it is the best (tesar,
+  most_reliable, tesar with replicas); replicas never go to an unaffordable device; a device that
+  can afford one chunk gets one in a round, primary or replica.
+- Replication: copies added in cost order until `1 − Π(1 − R)` reaches the target (one copy for
+  0.5 + 0.85), at most `max_replicas` copies, never on the primary's device, none for a trusted
+  primary, a reliable primary or with `replication=false`; `combined_reliability`.
+- `T_loc`: taken from the busy local worker (`local_view`), the mean benchmark without one, and
+  scaling the speed term; the scheduler builds `local_view`.
+- Hostile values (rep 0, λ = ∞ or 1e300, RTT = ∞, NaN speed): no crash, no NaN cost, never
+  chosen; `tesar_cost` guards (∞/negative prediction → ∞, `T_loc` 0, R 0 or NaN); the −ln R term
+  is additive across reliabilities, monotone and per tile; the wire-bytes cache is memoized
+  within a round and never shared between rounds.
+- Wired (fake channels): SUSPECT, QUARANTINED and low-battery workers never get tesar work;
+  every `attempt_sent` has `cost` and `purpose`, replicas go to distinct devices, the console
+  shows `TASK_ASSIGN purpose=primary|replica` and `REPLICA … < target 0.90 copies=2`; `fastest`
+  sends `cost: null`; an orphan replica (primary not sent) and a same-device replica are
+  dropped; `report.json` has `replication`, `replicas`, `reliability_target`, `max_replicas`.
+- MILP: snapshot loading (DEAD and low-battery workers out, local only with `allow_local`, local
+  speed kept for `T_loc`, stage-1 tasks, `--max-tasks`), budgets recomputed when missing,
+  unusable snapshots rejected; the greedy rule respects budgets and fails clearly when nothing is
+  affordable; the score; the pulp 3/4 shim against fake pulp-3 and pulp-4 objects; MILP ≤ greedy
+  for α ∈ {0, 0.5, 1} with status Optimal; the budget constraint holds; the CLI on a generated
+  snapshot, exit 3 without pulp, exit 2 on a missing or broken file. The MILP tests skip with
+  "pulp not installed" only when pulp is missing (CI installs it on 3.11 = pulp 3 and 3.12 = pulp 4).
+- `tests/test_perf_smoke.py` (`perf`, gate step 14): one tesar round for 20 workers × 200 ready
+  tasks < 20 ms; encode + decode of a 10 MB array (compression `none`) < 200 ms. Limits are scaled
+  by a pure-Python reference loop only on a slower machine than the development one; median of 5.
+- Earlier tests updated in place (DECISIONS.md, Phase 9): `tesar` and `most_reliable` are now
+  built, the default config runs, and `TASK_ASSIGN` always shows `purpose`. `chunking.py` gained a
+  guard for non-finite estimates.
+
+Phase check P9 (gate step 17) runs the `hetero5` profile's exact worker flags with
+`scheduler.policy=tesar` and `job.base_tile=64` through the real CLI: output correct, every
+`attempt_sent` has `cost` and `purpose` (at least one numeric cost), and `report.json` has the four
+replication fields.
+
+Manual check: start the coordinator with `--set scheduler.policy=tesar` on port 50010 and run
+`python scripts/local_cluster.py configs/cluster_profiles/hetero_faulty6.yaml` against it (fresh
+state dir), then
+`python -m mdc.coordinator.policies.milp_offline --snapshot runs/latest/snapshot.json --alpha 0.5`.
