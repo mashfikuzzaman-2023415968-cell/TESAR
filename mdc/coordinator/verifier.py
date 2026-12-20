@@ -501,7 +501,6 @@ class Verifier:
         self._emit_result(check.claims, check.producer, verifier, agree, check.reason)
         check.need_trusted = True
         if not agree:
-            self.mismatches += 1
             check.purpose, check.reason = "tiebreak", "tiebreak"
 
     def _judge(
@@ -517,6 +516,8 @@ class Verifier:
         self._emit_result(check.claims, check.producer, verifier, producer_ok, check.reason)
         wrong = [w for w, h in check.hashes.items() if h != hashes]
         right = [w for w, h in check.hashes.items() if h == hashes]
+        if wrong:
+            self.mismatches += 1  # once per decided check in which someone was wrong
         for wid in right:
             self._count_trusted_verified(wid)
         if producer_ok:
@@ -527,7 +528,6 @@ class Verifier:
             # A copy (replica, untrusted verifier) that differed is wrong all the same.
             self._strike_wrong(wrong, check.claims, "wrong result", job)
             return
-        self.mismatches += 1
         self.checks.pop(check.check_id, None)
         bad = [t for t in check.claims if check.hashes[check.producer][t] != hashes[t]]
         repaired: list[str] = []

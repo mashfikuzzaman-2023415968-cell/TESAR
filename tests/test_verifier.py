@@ -260,7 +260,7 @@ async def test_untrusted_mismatch_goes_to_a_trusted_tiebreak() -> None:
     check = vh.check_attempt()
     assert check.worker_id == "w1"  # local busy: the other worker checks
     vh.reply(check)  # honest: disagrees with w0
-    assert vh.v.mismatches == 1
+    assert vh.v.mismatches == 0  # decided only by the trusted tiebreak
     vh.reply(busy)
     vh.dispatch()
     tiebreak = vh.check_attempt()
@@ -269,7 +269,7 @@ async def test_untrusted_mismatch_goes_to_a_trusted_tiebreak() -> None:
     assert vh.h.registry.get("w0").strikes == 1
     assert vh.h.registry.get("w1").strikes == 0
     assert vh.h.registry.get("w1").trusted_verified == 1
-    assert vh.v.tiebreaks == 1
+    assert vh.v.tiebreaks == 1 and vh.v.mismatches == 1
     await vh.h.dispatcher.drain()
 
 
@@ -355,6 +355,7 @@ async def test_disagreeing_copy_forces_a_tiebreak() -> None:
     vh.dispatch()
     vh.reply(vh.check_attempt())
     assert vh.h.registry.get("w1").strikes == 1 and vh.h.registry.get("w0").strikes == 0
+    assert vh.v.mismatches == 1  # someone was wrong, even though the producer was right
     await vh.h.dispatcher.drain()
 
 
