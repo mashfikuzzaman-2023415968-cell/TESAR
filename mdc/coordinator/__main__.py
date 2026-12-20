@@ -16,7 +16,8 @@
   local worker is not counted) are ACTIVE, or when ``--wait-timeout-s`` expires.
 * ``--exit-after-job``: shut down after the job (workers see the connection
   close and keep retrying, which is fine for experiments).
-* ``--headless``: no dashboard (the dashboard itself is built in Phase 11).
+* ``--headless``: no dashboard. Without it (and with ``dashboard.enabled``)
+  the dashboard is served on ``dashboard.host:dashboard.port`` (Phase 11).
 * ``--insecure-dev``: allow ``security.tls: false``; only with a loopback bind.
 
 Exit status: 0 = job finished with correct output (or served until Ctrl+C),
@@ -34,14 +35,17 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from mdc.common.config import Config, ConfigError, load_config
+from mdc.common.config import LOOPBACK_HOSTS, Config, ConfigError, load_config
 from mdc.common.logging_setup import setup_logging
 from mdc.common.netlog import add_netlog_args, color_enabled, netlog_from_args
-from mdc.coordinator.beacon import local_addresses
+from mdc.coordinator.beacon import beacon_name, local_addresses
 from mdc.coordinator.coordinator import Coordinator, JobFailed, run_until_stopped
 from mdc.coordinator.policies import UnknownPolicyError
+from mdc.dashboard import Dashboard
+from mdc.dashboard.backend import CoordinatorBackend
 
 EXIT_OK, EXIT_JOB_FAILED, EXIT_USAGE = 0, 1, 2
+IMAGES_DIR = "data/images"  # images the dashboard's job form may choose from (S.9 item 7)
 RED, BOLD, RESET = "\033[1;31m", "\033[1m", "\033[0m"
 
 
@@ -106,6 +110,24 @@ def banner(coordinator: Coordinator, cfg: Config, color: bool = False) -> str:
     return "\n".join(lines)
 
 
+async def start_dashboard(coordinator: Coordinator, cfg: Config) -> Dashboard:
+    """Start the dashboard and print where to open it (the token's *file*, never the token)."""
+    backend = CoordinatorBackend(coordinator, Path(IMAGES_DIR), name=beacon_name())
+    dashboard = Dashboard(
+        cfg,
+        backend,
+        ssl_ctx=coordinator.ssl_context if cfg.dashboard.host not in LOOPBACK_HOSTS else None,
+        netlog=coordinator.netlog,
+        security_log=coordinator.security_log,
+        events=coordinator.events,
+    )
+    await dashboard.start()
+    print(f"  Dashboard:               {dashboard.url}", flush=True)
+    login_file = dashboard.token_path
+    print(f"  Dashboard login token:   in {login_file} (readable only by you)", flush=True)
+    return dashboard
+
+
 async def amain(args: argparse.Namespace, cfg: Config, coordinator: Coordinator) -> int:
     """Async entry point."""
     stop = asyncio.Event()
@@ -114,9 +136,12 @@ async def amain(args: argparse.Namespace, cfg: Config, coordinator: Coordinator)
         with contextlib.suppress(NotImplementedError, RuntimeError):
             loop.add_signal_handler(sig, stop.set)
     await coordinator.start()
+    dashboard: Dashboard | None = None
     try:
         color = not args.no_color and color_enabled(cfg.logging.color, sys.stdout)
         print(banner(coordinator, cfg, color), flush=True)
+        if not args.headless and cfg.dashboard.enabled:
+            dashboard = await start_dashboard(coordinator, cfg)
         if not args.run_job:
             await run_until_stopped(stop)
             return EXIT_OK
@@ -154,6 +179,8 @@ async def amain(args: argparse.Namespace, cfg: Config, coordinator: Coordinator)
             await run_until_stopped(stop)
         return EXIT_OK if report["output_correct"] else EXIT_JOB_FAILED
     finally:
+        if dashboard is not None:
+            await dashboard.stop()
         await coordinator.stop()
 
 

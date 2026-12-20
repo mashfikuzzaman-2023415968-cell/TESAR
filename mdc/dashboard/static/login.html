@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · TESAR-Live</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/login.js" defer></script>
+</head>
+<body class="login-page">
+  <main class="login-card" aria-labelledby="login-title">
+    <div class="login-logo" aria-hidden="true">
+      <svg viewBox="0 0 32 32" width="40" height="40" class="logo-mark">
+        <rect x="2" y="2" width="8" height="8" rx="2"/>
+        <rect x="12" y="2" width="8" height="8" rx="2"/>
+        <rect x="22" y="2" width="8" height="8" rx="2" class="o45"/>
+        <rect x="2" y="12" width="8" height="8" rx="2"/>
+        <rect x="12" y="12" width="8" height="8" rx="2" class="o45"/>
+        <rect x="22" y="12" width="8" height="8" rx="2" class="o20"/>
+        <rect x="2" y="22" width="8" height="8" rx="2" class="o45"/>
+        <rect x="12" y="22" width="8" height="8" rx="2" class="o20"/>
+        <rect x="22" y="22" width="8" height="8" rx="2" class="o20"/>
+      </svg>
+      <span class="brand">TESAR-Live</span>
+    </div>
+    <h1 id="login-title">Sign in to the TESAR-Live dashboard</h1>
+    <form method="post" action="/login" class="login-form">
+      <label for="token" class="field-label">Admin token</label>
+      <div class="password-row">
+        <input id="token" name="token" type="password" autocomplete="current-password"
+               required spellcheck="false" autocapitalize="off" class="input mono">
+        <button type="button" id="toggle-token" class="btn btn-ghost" aria-controls="token"
+                aria-pressed="false" hidden>Show</button>
+      </div>
+      <p class="helper">The token is in <code>~/.mdc/admin_token</code> on the coordinator
+        laptop (readable only by you).</p>
+      <p id="login-error" hidden>That token did not match.</p>
+      <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+    </form>
+  </main>
+</body>
+</html>

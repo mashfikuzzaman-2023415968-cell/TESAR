@@ -31,7 +31,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from mdc.common.config import Config, dump_effective
+from mdc.common import protocol as P
+from mdc.common.config import Config, apply_override, config_from_dict, dump_effective
 from mdc.common.events import EventLogger, to_jsonable
 from mdc.common.ids import new_id
 from mdc.common.netlog import NetLog
@@ -101,6 +102,11 @@ class Coordinator:
         self.job: Job | None = None
         self.last_job: Job | None = None
         self.last_report: dict[str, Any] | None = None
+        # Phase 11 (dashboard): what the dashboard shows. ``display_job`` is the
+        # running job, else the last one (also a failed one).
+        self.job_status = "idle"  # idle | running | finished | failed
+        self.display_job: Job | None = None
+        self._dashboard_task: asyncio.Task[None] | None = None
         self.local_bench_ms_per_unit = 1.0
         self._job_done = asyncio.Event()
         self._started = False
@@ -118,6 +124,7 @@ class Coordinator:
         self.assembler: Assembler
         self.local_credential: LocalCredential | None = None
         self.local_worker: LocalWorker | None = None
+        self.ssl_context: Any = None
         self.beacon: BeaconSender | None = None
 
     # ------------------------------------------------------------ lifecycle
@@ -184,6 +191,7 @@ class Coordinator:
         ssl_ctx = (
             server_context(self.cert.cert_path, self.cert.key_path) if cfg.security.tls else None
         )
+        self.ssl_context = ssl_ctx  # the dashboard serves HTTPS with it off loopback
         self.server = Server(
             ServerContext(
                 config=cfg,
@@ -340,7 +348,7 @@ class Coordinator:
             ],
         }
 
-    def _local_speeds(self) -> tuple[dict[str, float], float]:
+    def local_speeds(self) -> tuple[dict[str, float], float]:
         local = next((r for r in self.registry if r.trusted), None)
         if local is None:
             return {}, self.local_bench_ms_per_unit
@@ -351,11 +359,24 @@ class Coordinator:
         self, job: Job | None = None, timeout_s: float | None = None
     ) -> dict[str, Any]:
         """Run one job to completion and return its report (also written to disk)."""
-        if self.job is not None:
+        if self.job is not None or self.job_status == "running":
             raise JobFailed("a job is already running")
+        # Claimed before the first await, so two callers (CLI and dashboard)
+        # can never both build a job.
+        self.job_status = "running"
+        try:
+            report = await self._run_job(job, timeout_s)
+        except BaseException:
+            self.job_status = "failed"
+            raise
+        self.job_status = "finished"
+        return report
+
+    async def _run_job(self, job: Job | None, timeout_s: float | None) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
         if job is None:
             job = await loop.run_in_executor(None, build_job, self.cfg)
+        self.display_job = job
         self.job = job
         job.policy = self.cfg.scheduler.policy
         job.policy_params = {"alpha": self.cfg.scheduler.alpha, "kappa": self.cfg.scheduler.kappa}
@@ -398,7 +419,7 @@ class Coordinator:
             self.scheduler.stop_job()
             self.estimators.energy.end_job()
             self.job = None
-        speeds, fallback = self._local_speeds()
+        speeds, fallback = self.local_speeds()
         report = build_report(
             job,
             self.cfg,
@@ -419,6 +440,84 @@ class Coordinator:
             output_correct=outcome.get("output_correct"),
         )
         return report
+
+    # ------------------------------------------------------- dashboard hooks
+
+    # Job settings the dashboard may change between jobs (P11.3 job form).
+    DASHBOARD_JOB_KEYS = (
+        "scheduler.policy",
+        "scheduler.alpha",
+        "job.image_path",
+        "job.blur_iterations",
+        "verification.enabled",
+        "chunking.adaptive",
+    )
+
+    def start_dashboard_job(self, overrides: dict[str, object]) -> None:
+        """Start a job from the dashboard with a few settings changed.
+
+        The overrides are validated by building a complete new configuration
+        (same rules as ``--set``), then copied into the live config *in
+        place*: every component holds a reference to its config section, so
+        they all see the new values. The policy object is rebuilt because it
+        copies its parameters when created.
+
+        Raises:
+            JobFailed: a job is already running.
+            ConfigError: an override is invalid.
+            ValueError: a key outside :data:`DASHBOARD_JOB_KEYS`.
+        """
+        if self.job is not None or self.job_status == "running":
+            raise JobFailed("a job is already running")
+        unknown = set(overrides) - set(self.DASHBOARD_JOB_KEYS)
+        if unknown:
+            raise ValueError(f"not a dashboard job setting: {sorted(unknown)}")
+        data = dataclasses.asdict(self.cfg)
+        for dotted, value in overrides.items():
+            apply_override(data, dotted.split("."), value)
+        checked = config_from_dict(data, insecure_dev=self.insecure_dev)
+        for dotted in overrides:
+            section, key = dotted.split(".")
+            setattr(getattr(self.cfg, section), key, getattr(getattr(checked, section), key))
+        self.scheduler.policy = make_policy(self.cfg)
+        self.job_status = "running"  # claimed now; run_job re-checks under its own rule
+        self._dashboard_task = asyncio.create_task(self._run_dashboard_job())
+
+    async def _run_dashboard_job(self) -> None:
+        self.job_status = "idle"  # let run_job claim it (nothing awaited in between)
+        try:
+            await self.run_job()
+        except JobFailed as exc:
+            log.warning("dashboard job failed: %s", exc)
+        except Exception:
+            log.exception("dashboard job failed")
+
+    async def send_control(self, worker_id: str, action: str, value: float | None) -> bool:
+        """Send a lab-mode CONTROL to a remote worker (dashboard demo controls).
+
+        Returns False when the worker is not connected. The caller has
+        already checked ``security.lab_mode`` and ``dashboard.demo_controls``;
+        the worker applies it only with ``--lab-mode --allow-demo-control``.
+
+        Raises:
+            PermissionError: for the trusted local worker (never controllable).
+        """
+        record = self.registry.get(worker_id)
+        if record is None or not record.connected:
+            return False
+        if record.trusted:
+            raise PermissionError("the trusted local worker ignores demo controls")
+        conn = self.server.channel_for(worker_id)
+        if conn is None:
+            return False
+        msg = (
+            P.make_message(P.CONTROL, action=action)
+            if value is None
+            else P.make_message(P.CONTROL, action=action, value=value)
+        )
+        await conn.send(msg)
+        self.netlog.sent(record.peer(), "CONTROL", "demo control", action=action, value=value)
+        return True
 
 
 async def run_until_stopped(stop: asyncio.Event) -> None:

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><!-- forbidden-ok: SVG namespace identifier, never fetched -->
+  <title>TESAR-Live</title>
+  <rect x="2" y="2" width="8" height="8" rx="2" fill="#2f5bea"/>
+  <rect x="12" y="2" width="8" height="8" rx="2" fill="#2f5bea"/>
+  <rect x="22" y="2" width="8" height="8" rx="2" fill="#2f5bea" opacity="0.45"/>
+  <rect x="2" y="12" width="8" height="8" rx="2" fill="#2f5bea"/>
+  <rect x="12" y="12" width="8" height="8" rx="2" fill="#2f5bea" opacity="0.45"/>
+  <rect x="22" y="12" width="8" height="8" rx="2" fill="#2f5bea" opacity="0.2"/>
+  <rect x="2" y="22" width="8" height="8" rx="2" fill="#2f5bea" opacity="0.45"/>
+  <rect x="12" y="22" width="8" height="8" rx="2" fill="#2f5bea" opacity="0.2"/>
+  <rect x="22" y="22" width="8" height="8" rx="2" fill="#2f5bea" opacity="0.2"/>
+</svg>
