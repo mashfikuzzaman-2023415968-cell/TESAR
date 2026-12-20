@@ -160,7 +160,8 @@ def run_diag(
     dash = cfg.dashboard
     if dash.enabled:
         say(f"    TCP {dash.host}:{dash.port} (dashboard): {port_status(dash.host, dash.port)}")
-    udp = port_status("0.0.0.0", net.discovery_port, socket.SOCK_DGRAM)  # noqa: S104 - a probe
+    # Bound like the worker's listener (any interface), then closed at once.
+    udp = port_status("", net.discovery_port, socket.SOCK_DGRAM)
     say(f"    UDP {net.discovery_port} (discovery, what workers listen on): {udp}")
 
     say("  firewall:")

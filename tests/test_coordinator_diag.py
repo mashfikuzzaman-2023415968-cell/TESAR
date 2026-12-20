@@ -107,9 +107,9 @@ def test_ports_free_and_in_use(tmp_path: Path) -> None:
 
 def test_udp_port_in_use() -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as busy:
-        busy.bind(("0.0.0.0", 0))
+        busy.bind(("", 0))
         port = busy.getsockname()[1]
-        assert "in use" in port_status("0.0.0.0", port, socket.SOCK_DGRAM)
+        assert "in use" in port_status("", port, socket.SOCK_DGRAM)
 
 
 def test_unbindable_address_reports_the_error() -> None:

@@ -954,3 +954,19 @@ found two small issues, fixed before run 2: `WS_CLOSE` reported 1001 for a dropp
 - Coverage: 95.7%
 - Test functions: 1064 (+152 this phase); test cases run: 1994
 <!-- /gate:phase-11 -->
+
+<!-- gate:phase-12 -->
+#### Gate run — Phase 12
+
+**PHASE 12 GATE: FAIL (step 6)** — 2026-12-20T21:22:56+00:00 — branch `phase-12-deployment` — Python 3.12.16
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 2.9s | Python 3.12.16; tools ok; branch phase-12-deployment |
+| 2 compile | PASS | 0.3s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.1s | formatted |
+| 4 lint | PASS | 0.1s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 0.5s | mypy clean |
+| 6 sast | FAIL | 3.4s | bandit exited with 1 |
+
+<!-- /gate:phase-12 -->
