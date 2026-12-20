@@ -33,7 +33,7 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
 | Module | Role |
 |---|---|
 | `coordinator.py` | Builds and wires every component; `start()`, `run_job()`, `stop()` in dependency order |
-| `__main__.py` | CLI, banner (bind address, LAN addresses, worker command, fingerprint, policy), exit codes |
+| `__main__.py` | CLI, banner (bind address, LAN addresses, worker command, fingerprint, policy, dashboard URL and token file path), starts the dashboard unless `--headless`, exit codes |
 | `server.py` | `asyncio.start_server` with TLS; ban and connection limits right after TLS; handshake (first RTT sample); bandwidth probe; per-connection reader; live revocation |
 | `registry.py` | `WorkerRecord` per enrolled `worker_id` (survives reconnects); state machine; `STATE` lines |
 | `failure_detector.py` | PING keepalive (concurrent sends, each bounded by one interval), PONG bookkeeping, `HEARTBEAT` summaries with the estimates; a 0.25 s check loop for SUSPECT/DEAD, the attempt-timeout sweep and the probe timeout |
@@ -51,6 +51,36 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
 | `metrics.py` | `report.json` |
 | `local_worker.py` | Ephemeral credential, supervised subprocess, restart with backoff |
 | `beacon.py` | LAN address detection and UDP beacons |
+
+## Dashboard (`mdc/dashboard/`, Phase 11)
+
+A second listener on the same event loop, started by the coordinator CLI (not by
+`Coordinator.start()`, so in-process test coordinators stay headless). It reads coordinator
+state only through the `Backend` protocol, so the HTTP layer is tested against a fake.
+
+```
+ browser ── HTTP/1.1 ──► HttpServer ──► DashboardApp (routes, auth, validation)
+         ◄── WebSocket ── push hub ◄─┤  every push_interval_s: Backend.state_update()
+                                     └─ EventLogger.subscribe → call_soon_threadsafe → queues
+                          DashboardApp ──► CoordinatorBackend ──► Coordinator
+                                           start_dashboard_job(), send_control(), job DAG,
+                                           registry, estimators, verifier, output_dir
+```
+
+| Module | Role |
+|---|---|
+| `httpserver.py` | `asyncio.start_server`; strict request parser (sizes, header count, duplicates, versions, methods, path normalization), one request per connection under one timeout, `Router`, security headers on every response, `HTTP`/`REFUSE` lines |
+| `websocket.py` | RFC 6455 handshake and frame reader/writer (masked, unfragmented text only, 64 KiB), ping/pong liveness, `WS_OPEN`/`WS_CLOSE` lines |
+| `auth.py` | Admin token file, login limiter, sessions and CSRF tokens, cookie attributes, Host and Origin policy |
+| `headers.py` | CSP and the other security headers |
+| `web.py` | `DashboardApp`: every route, job/control validation, the static table, the push hub (`PushClient` queues of at most 1000 messages) |
+| `backend.py` | `Backend` protocol and `CoordinatorBackend`: state schema, tile codes, worker colours, image list, PNG/report downloads |
+| `__init__.py` | `Dashboard`: wires the parts, refuses a non-loopback bind without TLS, emits `dashboard_started` |
+| `static/` | Vanilla HTML/CSS/JS UI (light and dark), no external URLs, no inline script or style |
+
+A dashboard job changes six settings of the live config in place and rebuilds the policy
+(`Coordinator.start_dashboard_job`); `job_status` and `display_job` keep the last job visible
+after it ends.
 
 ## One job, step by step
 
@@ -112,11 +142,15 @@ line (spec Section 10 and 6.5). This is the single place where the mapping is ke
 | `worker_quarantined` | `STATE …→QUARANTINED reason=strikes` (warning) | coord | 10 |
 | `task_invalidated` | `REPAIR repaired\|quarantine tasks=N` (one line per repair) | coord | 10 |
 | `verification_skipped` | `VERIFY skipped: nobody can check` (warning) | coord | 10 |
-| `dashboard_started` | `HTTP`, `WS_OPEN`, `WS_CLOSE` | coord | 11 |
+| `dashboard_started` | `LISTEN dashboard tls=on\|off` | coord | 11 |
+| — (each dashboard request) | `HTTP` (verbose for 2xx/3xx, normal for 4xx/5xx), `REFUSE` for parser rejections | coord | 11 |
+| — (each push socket) | `WS_OPEN`, `WS_CLOSE` (code, duration, sent, dropped) | coord | 11 |
+| — (demo control) | `CONTROL` toward the worker | coord | 11 |
 
 ## Shutdown
 
-`Coordinator.stop()` stops, in order: beacons, the scheduler (flag + wake-up + cancel), the
+The CLI stops the dashboard first (state ticker, every HTTP and WebSocket connection aborted,
+handler tasks cancelled), then `Coordinator.stop()` stops, in order: beacons, the scheduler (flag + wake-up + cancel), the
 keepalive loops, background sends, the server (every connection aborted explicitly, every
 handler task cancelled and awaited: before Python 3.12 `Server.wait_closed()` does not wait for
 handlers), the local worker (SIGTERM, then SIGKILL after 5 s), and finally the event and security

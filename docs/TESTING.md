@@ -390,3 +390,60 @@ Phase 10 is a milestone: the gate runs the e2e suite three times.
 Manual check: the coordinator with `tesar` and `hetero_malicious6` (default `base_prob`, then
 `base_prob=1.0`, then `verification.enabled=false`), plus one worker with
 `--lab-mode --malicious-prob 1.0` (M6); fresh state dir per run.
+
+## Phase 11 — Live dashboard: hand-written HTTP/WebSocket server and UI
+
+All network tests talk to the dashboard over raw sockets (`tests/helpers/http_client.py`: its own
+request builder, response parser and masked-frame WebSocket client; never `http.client` or
+`urllib`). `tests/helpers/dashboard.py` starts a real `Dashboard` on a free port around a
+`FakeBackend` (records jobs and controls, emits events like the coordinator) and a security log
+spy that rejects any event outside the whitelist. 150 new test functions, 258 cases.
+
+- `tests/test_httpserver.py` (72 cases): request line and header parsing, every rejection status
+  (400 bad line/header/duplicate, 405 with `Allow`, 408 slow request, 411, 413, 415, 431, 501
+  `Transfer-Encoding`, 505, HTTP/2 preface closed), path normalization and encoded traversal,
+  query and cookie parsing, the router (params, HEAD, 405), response encoding (`Date`,
+  `Content-Length`, `Connection: close`, security headers), handler exceptions → generic 500,
+  `HTTP`/`REFUSE` lines and `http_rejected`, clean stop with open connections.
+- `tests/test_websocket.py` (44): the RFC accept-key vector, upgrade checks (400/426), frame
+  encoding with all three length forms, unmasked/RSV/fragmented/binary/oversized/bad UTF-8 frames
+  closed with the right code, ping/pong, close echo, the server ping and silent-peer drop (also
+  while a blocked send holds the write lock), `WS_OPEN`/`WS_CLOSE` lines, 1006 for a vanished
+  peer.
+- `tests/property/test_fuzz_http.py` (6, hypothesis): random, mutated and truncated requests into
+  the parser and random/mutated frames into the decoder; the only outcomes are a parsed request,
+  `HttpError` or a close.
+- `tests/test_dashboard.py` (42): state schema and the session's CSRF token, job start then 409,
+  strict job and control bodies, images, downloads, pages and redirects, logout, demo controls
+  forwarded in lab mode, `dashboard_started`, the push loop (snapshot first, then events and
+  state; events from worker threads), the per-client bound with `dropped` and the grid resync,
+  a browser that stops reading is dropped, 503 over `max_ws_clients`, a failing state update
+  does not stop the push, tile codes, image path rules and size limit, and a **real in-process
+  coordinator** with real workers running a dashboard-started job watched over WebSocket to
+  `finished` with a correct output; coordinator hooks (override validation, the trusted worker
+  refused for control) and the CLI banner printing the token file path, never the token.
+- `tests/security/test_sec_http.py` (23) and `tests/security/test_sec_dashboard.py` (53): every
+  S.9 item: 401 over HTTP and WebSocket, the login limit even with the right token, CSRF missing
+  or wrong, foreign and `null` Origin, foreign Host (DNS rebinding), the exact headers and a CSP
+  without `unsafe-inline`, cookie flags (and `Secure` on TLS), session expiry and the session cap,
+  the token file mode and the token absent from every log, traversal, request smuggling
+  (duplicate headers, `Transfer-Encoding`), slowloris, demo controls outside lab mode and for the
+  trusted worker, a non-loopback dashboard without TLS refusing to start, no traceback in a 500.
+- `tests/test_ui_static.py` (18, marker `ui`; no browser in CI): every id the scripts use exists,
+  `theme.js` in `<head>` without `defer`, no inline script/style/handlers, no external URLs, no
+  HTML sinks, the login form works without JavaScript, labels and accessible names, landmarks,
+  both themes define the same tokens, WCAG AA contrast computed for text and status colours,
+  reduced motion, the worker palette and the theme storage key.
+- `tests/test_requirements_compliance.py` (+2): the dashboard imports no forbidden package, and
+  `HttpServer` uses `asyncio.start_server`.
+
+Phase check P11 (gate step 17) starts the dashboard on a free port with the fake backend and checks
+over raw sockets: security headers present, 401 without a session, 403 without the CSRF header,
+403 on a foreign Origin, 400 on a foreign Host, the WebSocket upgrade refused without a session
+and accepted with one, first message `snapshot`.
+
+Manual check: the coordinator CLI with the dashboard (`security.lab_mode=true`,
+`dashboard.demo_controls=true`) and `hetero_faulty6` with `--allow-demo-control`, driven by a
+raw-socket script acting as the browser (login, job start, crash, make malicious, downloads,
+logout). The real-browser pass (themes, drawer, keyboard, phone width, screenshots) is done by
+hand.

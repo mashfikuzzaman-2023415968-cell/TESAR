@@ -120,8 +120,28 @@ python scripts/local_cluster.py configs/cluster_profiles/hetero_malicious6.yaml
 `report.json` gains `verifications`, `verification_overhead_pct`, `tiebreaks`,
 `free_replica_matches`, `repaired_tasks`, `quarantined` and `detection_latency_s`.
 
+Live dashboard (Phase 11): the coordinator also serves a browser dashboard at
+`http://127.0.0.1:8080/` (`--dashboard-port N`, off with `--headless` or
+`dashboard.enabled: false`). Sign in with the admin token; the banner prints only the file it is
+in (`<state_dir>/admin_token`, readable only by you), never the token. The dashboard shows a live
+tile map coloured by device, the devices with their state, reputation, battery and energy, the
+event stream, and the result with downloads; jobs start from **New job** (policy, α, image, blur
+iterations, verification, adaptive chunks). Light and dark mode follow the system or the toggle.
+It is our own HTTP/1.1 and WebSocket code (no web framework, R1) with token login, sessions,
+CSRF and Origin/Host checks and a strict CSP (`docs/SECURITY_DESIGN.md`). Demo controls
+(crash, leave, make malicious, slow down, drop) appear only in lab mode:
+
+```bash
+python -m mdc.coordinator --set security.lab_mode=true --set dashboard.demo_controls=true
+python scripts/local_cluster.py configs/cluster_profiles/hetero_faulty6.yaml --extra-args=--allow-demo-control
+```
+
+Open the URL on the coordinator's own machine; a dashboard on a LAN address needs TLS (it refuses
+to start otherwise). Screenshots of both themes: `docs/images/` (added with the browser check).
+
 Coordinator flags: `--bind HOST`, `--port N`, `--advertise HOST`, `--net-log quiet|normal|verbose`,
-`--no-color`, `--log-level`, `--output-dir DIR`, `--exit-after-job`, `--wait-timeout-s S`. Results
+`--no-color`, `--log-level`, `--output-dir DIR`, `--exit-after-job`, `--wait-timeout-s S`,
+`--dashboard-port N`, `--headless`. Results
 go to `runs/latest/` (`output.png`, `reference.png`, `report.json`, `events.jsonl`,
 `coordinator.log`, `coordinator-net.log`). Exit status: 0 correct output, 1 incorrect or failed
 job, 2 configuration error.

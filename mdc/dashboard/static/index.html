@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TESAR-Live dashboard</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="icon-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10.5 18h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="icon-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2 19h20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="icon-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></symbol>
+    <symbol id="icon-warn" viewBox="0 0 24 24"><path d="M12 3l10 18H2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v5M12 18h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6M12 7.5h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="icon-error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9l6 6M15 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="icon-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="currentColor"/></symbol>
+    <symbol id="icon-battery" viewBox="0 0 24 24"><rect x="2" y="7" width="18" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M22 10.5v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="icon-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 20h8M12 16v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></symbol>
+    <symbol id="icon-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></symbol>
+    <symbol id="icon-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21a8 8 0 0 1 16 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="icon-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="14" y="3" width="7" height="7" rx="1.5" fill="currentColor" opacity="0.5"/><rect x="3" y="14" width="7" height="7" rx="1.5" fill="currentColor" opacity="0.5"/><rect x="14" y="14" width="7" height="7" rx="1.5" fill="currentColor" opacity="0.25"/></symbol>
+  </svg>
+
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="appbar">
+    <div class="appbar-brand">
+      <svg viewBox="0 0 32 32" width="28" height="28" class="logo-mark" aria-hidden="true">
+        <rect x="2" y="2" width="8" height="8" rx="2"/><rect x="12" y="2" width="8" height="8" rx="2"/>
+        <rect x="22" y="2" width="8" height="8" rx="2" class="o45"/><rect x="2" y="12" width="8" height="8" rx="2"/>
+        <rect x="12" y="12" width="8" height="8" rx="2" class="o45"/><rect x="22" y="12" width="8" height="8" rx="2" class="o20"/>
+        <rect x="2" y="22" width="8" height="8" rx="2" class="o45"/><rect x="12" y="22" width="8" height="8" rx="2" class="o20"/>
+        <rect x="22" y="22" width="8" height="8" rx="2" class="o20"/>
+      </svg>
+      <span class="brand">TESAR-Live</span>
+    </div>
+
+    <span id="conn-pill" class="pill pill-warn" role="status" aria-live="polite">
+      <span class="pill-dot" aria-hidden="true"></span><span id="conn-text">Connecting…</span>
+    </span>
+
+    <div class="appbar-address">
+      <span class="muted address-label">Workers connect to</span>
+      <code id="coord-address" class="chip mono">—</code>
+      <button type="button" id="copy-address" class="btn btn-ghost btn-sm" aria-label="Copy the coordinator address">
+        <svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg><span>Copy</span>
+      </button>
+    </div>
+
+    <div class="appbar-actions">
+      <div id="theme-control" class="segmented" role="group" aria-label="Colour theme">
+        <button type="button" data-theme-choice="system" aria-pressed="true" aria-label="System theme"><svg class="icon" aria-hidden="true"><use href="#icon-monitor"/></svg><span>System</span></button>
+        <button type="button" data-theme-choice="light" aria-pressed="false" aria-label="Light theme"><svg class="icon" aria-hidden="true"><use href="#icon-sun"/></svg><span>Light</span></button>
+        <button type="button" data-theme-choice="dark" aria-pressed="false" aria-label="Dark theme"><svg class="icon" aria-hidden="true"><use href="#icon-moon"/></svg><span>Dark</span></button>
+      </div>
+      <button type="button" id="new-job-btn" class="btn btn-primary" aria-label="New job">
+        <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg><span>New job</span>
+      </button>
+      <div class="menu-wrap">
+        <button type="button" id="account-btn" class="btn btn-ghost btn-icon" aria-haspopup="true" aria-expanded="false" aria-controls="account-menu" aria-label="Account">
+          <svg class="icon" aria-hidden="true"><use href="#icon-user"/></svg>
+        </button>
+        <div id="account-menu" class="menu" hidden>
+          <button type="button" id="logout-btn" class="menu-item">Log out</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div id="progress" class="progress" role="progressbar" aria-label="Tiles done" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <div id="progress-fill" class="progress-fill"></div>
+  </div>
+
+  <main id="main" class="page">
+    <section class="kpis" aria-label="Key figures">
+      <article class="card kpi"><h2 class="kpi-label">Progress</h2><p id="kpi-progress" class="kpi-value">—</p><p id="kpi-progress-sub" class="kpi-sub">no job yet</p></article>
+      <article class="card kpi"><h2 class="kpi-label">Elapsed</h2><p id="kpi-elapsed" class="kpi-value">00:00</p><p id="kpi-elapsed-sub" class="kpi-sub">mm:ss</p></article>
+      <article class="card kpi"><h2 class="kpi-label">Speed-up</h2><p id="kpi-speedup" class="kpi-value">—</p><p id="kpi-speedup-sub" class="kpi-sub">vs local estimate</p></article>
+      <article class="card kpi"><h2 class="kpi-label">Workers</h2><p id="kpi-workers" class="kpi-value">0</p><p id="kpi-workers-sub" class="kpi-sub">active</p></article>
+      <article class="card kpi"><h2 class="kpi-label">Reliability</h2><p id="kpi-reliability" class="kpi-value">0</p><p id="kpi-reliability-sub" class="kpi-sub">verified</p></article>
+      <article class="card kpi"><h2 class="kpi-label">Energy</h2><p id="kpi-energy" class="kpi-value">—</p><p id="kpi-energy-sub" class="kpi-sub">predicted</p></article>
+    </section>
+
+    <div class="main-grid">
+      <section id="tilemap-card" class="card tilemap-card" aria-labelledby="tilemap-title">
+        <div class="card-head">
+          <div>
+            <h2 id="tilemap-title" class="card-title">Tile map</h2>
+            <p id="tilemap-sub" class="muted card-sub">Each square is one tile of the image</p>
+          </div>
+        </div>
+
+        <div id="tilemap-empty" class="empty-state">
+          <svg class="empty-art" aria-hidden="true"><use href="#icon-grid"/></svg>
+          <p class="empty-title">No job yet</p>
+          <p class="muted">Start one to watch tiles being computed across devices.</p>
+          <button type="button" id="empty-new-job" class="btn btn-primary">New job</button>
+        </div>
+
+        <div id="tilemap-wrap" class="tilemap-wrap" hidden>
+          <canvas id="tilemap" class="tilemap" tabindex="0" role="img" aria-label="Tile map. Use the arrow keys to inspect tiles." aria-describedby="tile-tooltip"></canvas>
+          <div id="tile-tooltip" class="tooltip" role="tooltip" hidden></div>
+        </div>
+        <div id="tile-legend" class="legend" aria-label="Legend"></div>
+        <div id="live-region" class="visually-hidden" aria-live="polite"></div>
+
+        <div id="result-panel" class="result" hidden>
+          <div id="result-banner" class="banner">
+            <svg class="icon icon-lg" aria-hidden="true"><use id="result-icon" href="#icon-check"/></svg>
+            <span id="result-text">Output correct</span>
+          </div>
+          <dl id="result-stats" class="result-stats"></dl>
+          <div class="thumbs">
+            <figure>
+              <button type="button" id="thumb-input-btn" class="thumb-btn" aria-label="Enlarge the input image"><img id="thumb-input" alt="Input image" src="data:,"></button>
+              <figcaption class="muted">Input</figcaption>
+            </figure>
+            <figure>
+              <button type="button" id="thumb-output-btn" class="thumb-btn" aria-label="Enlarge the output image"><img id="thumb-output" alt="Output image" src="data:,"></button>
+              <figcaption class="muted">Output</figcaption>
+            </figure>
+          </div>
+          <div class="result-actions">
+            <a id="download-output" class="btn btn-secondary" href="/api/output.png" download="output.png">Download output.png</a>
+            <a id="download-report" class="btn btn-secondary" href="/api/report" download="report.json">Download report.json</a>
+          </div>
+        </div>
+      </section>
+
+      <section id="workers-card" class="card workers-card" aria-labelledby="workers-title">
+        <div class="card-head">
+          <div>
+            <h2 id="workers-title" class="card-title">Workers</h2>
+            <p id="workers-sub" class="muted card-sub">Devices connected to this coordinator</p>
+          </div>
+          <div class="segmented segmented-sm" role="group" aria-label="Workers view">
+            <button type="button" id="view-cards" aria-pressed="true">Cards</button>
+            <button type="button" id="view-table" aria-pressed="false">Table</button>
+          </div>
+        </div>
+        <div id="workers-cards" class="worker-cards"></div>
+        <div id="workers-table-wrap" class="table-wrap" hidden>
+          <table id="workers-table" class="table">
+            <caption class="visually-hidden">Workers</caption>
+            <thead>
+              <tr>
+                <th scope="col"><button type="button" class="sort" data-sort="name">Name</button></th>
+                <th scope="col"><button type="button" class="sort" data-sort="state">State</button></th>
+                <th scope="col"><button type="button" class="sort" data-sort="rep">Rep.</button></th>
+                <th scope="col"><button type="button" class="sort" data-sort="rtt_ms">RTT</button></th>
+                <th scope="col"><button type="button" class="sort" data-sort="tasks_ok">Done</button></th>
+                <th scope="col"><button type="button" class="sort" data-sort="failed">Failed</button></th>
+                <th scope="col"><button type="button" class="sort" data-sort="wrong">Wrong</button></th>
+                <th scope="col"><button type="button" class="sort" data-sort="battery">Battery</button></th>
+              </tr>
+            </thead>
+            <tbody id="workers-tbody"></tbody>
+          </table>
+        </div>
+        <div id="workers-empty" class="empty-state" hidden>
+          <svg class="empty-art" aria-hidden="true"><use href="#icon-phone"/></svg>
+          <p class="empty-title">No devices yet</p>
+          <p class="muted">Enroll a device on this laptop, copy the join file to it, then start the worker:</p>
+          <div class="cmd"><code id="cmd-enroll" class="mono">python -m mdc.cli enroll --name phone-a --qr</code>
+            <button type="button" class="btn btn-ghost btn-sm copy-cmd" data-copy-target="cmd-enroll" aria-label="Copy the enroll command"><svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg></button></div>
+          <div class="cmd"><code id="cmd-worker" class="mono">python -m mdc.worker --join-file phone-a.join --coordinator &lt;address&gt;</code>
+            <button type="button" class="btn btn-ghost btn-sm copy-cmd" data-copy-target="cmd-worker" aria-label="Copy the worker command"><svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg></button></div>
+        </div>
+      </section>
+    </div>
+
+    <section id="events-card" class="card events-card" aria-labelledby="events-title">
+      <div class="card-head events-head">
+        <h2 id="events-title" class="card-title">Events</h2>
+        <nav class="chips" aria-label="Filter events">
+          <button type="button" class="chip-btn" data-filter="all" aria-pressed="true">All <span id="count-all" class="count">0</span></button>
+          <button type="button" class="chip-btn" data-filter="info" aria-pressed="false">Info <span id="count-info" class="count">0</span></button>
+          <button type="button" class="chip-btn" data-filter="warn" aria-pressed="false">Warnings <span id="count-warn" class="count">0</span></button>
+          <button type="button" class="chip-btn" data-filter="error" aria-pressed="false">Errors <span id="count-error" class="count">0</span></button>
+        </nav>
+        <div class="events-tools">
+          <label for="event-search" class="visually-hidden">Search events</label>
+          <input id="event-search" type="search" class="input" placeholder="Search events">
+          <button type="button" id="event-pause" class="btn btn-secondary" aria-pressed="false">Pause</button>
+        </div>
+      </div>
+      <button type="button" id="new-events-pill" class="pill pill-accent new-events" hidden>0 new events</button>
+      <ol id="event-list" class="event-list" aria-live="off"></ol>
+    </section>
+  </main>
+
+  <div id="drawer-backdrop" class="backdrop" hidden></div>
+  <aside id="job-drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>
+    <div class="drawer-head">
+      <h2 id="drawer-title" class="card-title">New job</h2>
+      <button type="button" id="drawer-close" class="btn btn-ghost btn-icon" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
+    </div>
+    <form id="job-form" class="drawer-body" novalidate>
+      <div class="field">
+        <label for="f-policy" class="field-label">Policy</label>
+        <select id="f-policy" class="input">
+          <option value="tesar">tesar</option>
+          <option value="fastest">fastest</option>
+          <option value="most_reliable">most_reliable</option>
+          <option value="round_robin">round_robin</option>
+          <option value="local">local</option>
+        </select>
+        <p id="f-policy-desc" class="helper">Balances speed and reliability (the paper's method).</p>
+      </div>
+      <div class="field">
+        <label for="f-alpha" class="field-label">Speed ↔ Reliability (α) <output id="f-alpha-value" for="f-alpha" class="mono">0.50</output></label>
+        <input id="f-alpha" type="range" min="0" max="1" step="0.05" value="0.5" class="range" aria-describedby="f-alpha-sentence">
+        <div class="ticks muted" aria-hidden="true"><span>Reliability</span><span>Balanced</span><span>Speed</span></div>
+        <p id="f-alpha-sentence" class="helper">α = 0.50: balances speed and reliability.</p>
+      </div>
+      <div class="field">
+        <label for="f-image" class="field-label">Image</label>
+        <select id="f-image" class="input"></select>
+        <p class="helper">One of the test images on the coordinator laptop.</p>
+      </div>
+      <div class="field">
+        <label for="f-blur" class="field-label">Blur iterations</label>
+        <input id="f-blur" type="number" min="1" max="64" step="1" value="8" class="input" aria-describedby="f-blur-help">
+        <p id="f-blur-help" class="helper">Higher = more computation per tile.</p>
+      </div>
+      <div class="field switch-field">
+        <input id="f-verify" type="checkbox" role="switch" class="switch" checked aria-describedby="f-verify-help">
+        <label for="f-verify" class="field-label">Verify results</label>
+        <p id="f-verify-help" class="helper">Re-compute a sample of results on the trusted laptop to catch wrong answers.</p>
+      </div>
+      <div class="field switch-field">
+        <input id="f-adaptive" type="checkbox" role="switch" class="switch" checked aria-describedby="f-adaptive-help">
+        <label for="f-adaptive" class="field-label">Adaptive chunking</label>
+        <p id="f-adaptive-help" class="helper">Give faster devices bigger chunks of tiles.</p>
+      </div>
+      <p id="job-error" class="form-error" role="alert" hidden></p>
+      <button type="submit" id="job-submit" class="btn btn-primary btn-block">
+        <span id="job-spinner" class="spinner" aria-hidden="true" hidden></span><span id="job-submit-text">Start job</span>
+      </button>
+    </form>
+  </aside>
+
+  <dialog id="lightbox" class="lightbox" aria-label="Image preview">
+    <button type="button" id="lightbox-close" class="btn btn-ghost btn-icon lightbox-close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
+    <img id="lightbox-img" alt="" src="data:,">
+  </dialog>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+</body>
+</html>

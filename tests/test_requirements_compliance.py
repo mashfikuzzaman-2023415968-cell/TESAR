@@ -276,3 +276,34 @@ def test_r6_missing_netlog_module_detected(tmp_path: Path) -> None:
     status, problems = _status(cr.run_checks(tmp_path, 0), "R6")
     assert status == "FAIL"
     assert "netlog.py" in problems[0]
+
+
+# ----------------------------------------------------------- Phase 11 dashboard
+
+
+def test_dashboard_imports_no_forbidden_package() -> None:
+    """R1: the dashboard's HTTP/WebSocket server is ours (no web framework, no http.server)."""
+    import ast  # noqa: PLC0415
+
+    found = []
+    for path in sorted((REPO / "mdc" / "dashboard").glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for lineno, name in cr._imports(tree):
+            if cr.is_forbidden_import(name):
+                found.append(f"{path.name}:{lineno} {name}")
+    assert found == []
+
+
+def test_http_server_listens_with_asyncio_start_server() -> None:
+    """R1: ``HttpServer.start`` calls ``asyncio.start_server`` (plain stdlib sockets)."""
+    import ast  # noqa: PLC0415
+
+    tree = ast.parse((REPO / "mdc" / "dashboard" / "httpserver.py").read_text(encoding="utf-8"))
+    server = next(
+        n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == "HttpServer"
+    )
+    start = next(
+        n for n in server.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "start"
+    )
+    calls = [ast.unparse(n.func) for n in ast.walk(start) if isinstance(n, ast.Call)]
+    assert "asyncio.start_server" in calls

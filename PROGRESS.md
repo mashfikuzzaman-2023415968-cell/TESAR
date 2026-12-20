@@ -16,7 +16,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 8 | Sara | `phase-08-energy` | done |
 | 9 | Sara | `phase-09-tesar-policies` | done |
 | 10 | Sara | `phase-10-verification` | done |
-| 11 | Sara | `phase-11-dashboard` | — |
+| 11 | Sara | `phase-11-dashboard` | done |
 | 12 | Sara | `phase-12-deployment` | — |
 | 13 | Sara | `phase-13-experiments` | — |
 | 14 | Sara | `phase-14-final` | — |
@@ -860,3 +860,89 @@ fresh state dir per run:
 - Coverage: 95.4%
 - Test functions: 912 (+41 this phase); test cases run: 1734
 <!-- /gate:phase-10 -->
+
+## Phase 11 — Live dashboard: hand-written HTTP/WebSocket server and UI
+
+**Owner:** Sara · **Branch:** `phase-11-dashboard`
+
+### Built
+- `mdc/dashboard/httpserver.py` (mypy strict, 100 %): our own HTTP/1.1 server on
+  `asyncio.start_server` (R1). Strict parser (head/body limits, ≤ 64 headers, duplicate
+  `Host`/`Content-Length`/`Cookie`/`Origin` refused, `Transfer-Encoding` 501, GET/POST/HEAD only,
+  HTTP/1.0–1.1 only, path normalization), one request per connection under one timeout (408),
+  router with 405 + `Allow`, security headers on every response, generic 500, `HTTP`/`REFUSE`
+  lines and `http_rejected`.
+- `websocket.py` (strict, 100 %): RFC 6455 handshake and frames (masked, unfragmented text,
+  ≤ 64 KiB, valid UTF-8), ping every 20 s, silent peer dropped after 40 s (also when a blocked
+  send holds the write lock), `WS_OPEN`/`WS_CLOSE` (1006 for a vanished peer).
+- `auth.py` (strict, 100 %): admin token in `state_dir/admin_token` (0600), login limit before the
+  token check, sessions + CSRF tokens, strict cookies, Host/Origin policy.
+- `web.py`: every route of P11.3, strict job/control validation, static table, push hub
+  (snapshot, events, state ticks; one 1000-message queue per client with `dropped` and a grid
+  resync; a browser that stops reading is dropped). `backend.py`: `CoordinatorBackend` and the
+  state schema, tile codes `p r d y v w i`. `__init__.py`: `Dashboard` (refuses a non-loopback
+  bind without TLS).
+- Coordinator: `job_status`/`display_job`, `start_dashboard_job()` (validated overrides copied
+  into the live config, policy rebuilt), `send_control()` (trusted worker refused). The CLI
+  starts the dashboard unless `--headless`; the banner prints the URL and the token file path.
+- UI (`static/`): vanilla HTML/CSS/JS, light/dark tokens, canvas tile map, workers cards and
+  table, events with filters, job drawer, result panel and downloads, toasts, demo menu in lab
+  mode; no inline script or style, no external URL, DOM built without HTML sinks.
+- Phase check P11 in the gate (raw-socket checks of the S.9 controls).
+
+### Tested
+See `docs/TESTING.md` (Phase 11): 152 new test functions (258 cases in the seven new files).
+Manual check on one laptop: real coordinator CLI with the dashboard (`security.lab_mode=true`,
+`dashboard.demo_controls=true`), `local_cluster.py hetero_faulty6 --extra-args=--allow-demo-control`,
+driven by a raw-socket script acting as the browser; 2048×2048, `tesar`, α 0.5, 64 blur
+iterations, verification on:
+
+| Run | Crash fast-phone | Make laptop-b malicious (1.0) | Result | Makespan / speedup | Verified tiles | Repaired |
+|---|---|---|---|---|---|---|
+| 1 | at 56/256 tiles → DEAD | at 80/256 → 2 strikes → QUARANTINED | correct, 0 differing pixels | 15.87 s / 0.97 | 145 | 108 |
+| 2 (after the two fixes below) | at 56/256 → DEAD | at 80/256 → QUARANTINED | correct, 0 differing pixels | 19.68 s / 0.52 | 157 | 60 |
+
+Both runs: wrong token → 303 `/login?failed=1` + `dashboard_login_failed`; login → cookie
+`HttpOnly; SameSite=Strict; Max-Age=28800`; second job start → 409; control on the local worker
+→ 403 `not_controllable`; report/output/input downloads 200; logout → 401 afterwards. Against
+the real dashboard: all security headers, foreign Host 400, foreign Origin 403, encoded
+traversal 400, WebSocket without a session 401; token file mode 600, token in no log. The run
+found two small issues, fixed before run 2: `WS_CLOSE` reported 1001 for a dropped peer (now
+1006) and the 160-character cap cut the status of long `HTTP` lines (path now last).
+
+### Known issues
+- No browser in WSL: the real-browser pass (theme persistence without a flash, drawer, keyboard
+  order, phone width, offline banner) and the screenshots for `docs/images/` are done by hand by
+  Sara; the UI is covered by the static checks only.
+- Speedup varies between runs on one laptop: the demo crashes one device and turns another
+  malicious mid-job, and every check runs on the local worker.
+- Pre-existing: the `local_cluster.py` secret-rotation race (Phase 8 known issues) still applies.
+
+<!-- gate:phase-11 -->
+#### Gate run — Phase 11
+
+**PHASE 11 GATE: PASS** — 2026-12-20T18:31:09+00:00 — branch `phase-11-dashboard` — Python 3.12.16
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 1.6s | Python 3.12.16; tools ok; branch phase-11-dashboard |
+| 2 compile | PASS | 0.1s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.0s | formatted |
+| 4 lint | PASS | 0.0s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 0.2s | mypy clean |
+| 6 sast | PASS | 1.9s | no medium/high findings |
+| 7 forbidden | PASS | 0.6s | clean; 3 reviewed exemption(s) |
+| 8 isolation | PASS | 0.1s | worker side = stdlib + numpy |
+| 9 requirements | PASS | 0.8s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 0.6s | no known vulnerabilities |
+| 11 unit+prop+integ | PASS | 275.4s | coverage 95.7% (threshold 85%) |
+| 12 security | PASS | 56.0s | security suite green |
+| 13 e2e | PASS | 94.3s | e2e green x1 |
+| 14 perf/soak | PASS | 2.8s | perf ok |
+| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 99%, protocol.py 100%, ratelimit.py 100%, tls.py 100%, validation.py 100%, enrollment.py 100%, verifier.py 99%, auth.py 100%, httpserver.py 100%, websocket.py 100% |
+| 16 skip-guard | PASS | 0.3s | 1994 test cases, 0 skipped (all known); 1064 test functions, +152 this phase (min 70) |
+| 17 phase-checks | PASS | 37.4s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH / P3: worker --diag ok, no secret in output / P4: 512x512 round_robin, 2 workers: output_correct, 20 attempts ok; coordinator + worker NET lines present / P5: kill (chaos.py) + drop workers: output_correct, 72 tasks done once each, 2 lost / 27 timed out recovered / P6: hetero5 + fastest: output_correct, 6 probed, 27 attempts with estimates, tile chunk sizes [8] / P7: hetero_faulty6 + round_robin x1 tile: output_correct, rep_final fast=0.99 slow=0.95 flaky=0.93 dropper=0.66 crasher=0.99 laptop=0.99 / P8: hetero5 + 15% + 15% charging, fastest: output_correct, 29 attempts with predicted_energy_j, 15% worker 0 attempts + 1 worker_ineligible_battery, model energy 1.2 J / P9: hetero5, tesar: output_correct, 48 attempts with cost+purpose (34 costed), 18 replicas / P10: hetero_malicious6, base_prob=1.0: output_correct, quarantined ['gate-w5', 'gate-w6'], 265 checks, 23 repaired / P11: dashboard on a free port: headers ok; 401 without session; 403 without CSRF; 403 foreign Origin; 400 foreign Host; ws refused without session, snapshot first with session |
+
+- Coverage: 95.7%
+- Test functions: 1064 (+152 this phase); test cases run: 1994
+<!-- /gate:phase-11 -->
