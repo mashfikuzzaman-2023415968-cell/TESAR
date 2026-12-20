@@ -237,12 +237,26 @@ join code would make the phone unable to connect. `network.advertise_host` or `-
 * **The probe runs in a background task**, so a peer that reads slowly cannot hold the
   handshake or delay PONG handling; the probe ends after 3 s regardless.
 
+## Phase 7 controls (in place): reputation a worker cannot inflate
+
+* **Reputation comes only from the coordinator's own observations:** accepted results,
+  timeouts measured on our clock, lost connections and rejected results. Nothing a worker sends
+  is read as a reputation claim, and the record is keyed by the enrolled `worker_id`, so
+  reconnecting (or reconnecting under a new session) never resets it.
+* **One attempt, one λ sample:** a late result after a timeout is a success but not a second
+  sample, so a worker cannot dilute its failure history by answering timed-out work late.
+* **Hostile numbers stay harmless:** `rep` is always strictly between 0 and 1 (property test);
+  λ uses clamped inputs (`p ≤ 0.999`, `T ≥ 50 ms`, `λ ≥ 1e-6`), non-finite or negative predicted
+  times count as 0, and `R` stays in [0, 1]. The battery level was already clamped at the
+  handshake and on every PONG (Phase 4/5); a worker that lies "charging" only bypasses the
+  floor on its own battery.
+
 ## Controls still to come (spec S.12)
 
 | Phase | Controls | Tests |
 |---|---|---|
 | 2 | Kernels enforce `max_task_params` even when called directly; result schema validators | task-parameter and json-result validation tests |
-| 5–9 | Clamping of self-reported values in estimators, energy and reputation; bounded queues | hostile-value tests in each module |
+| 8–9 | Clamping of self-reported values in the energy model; bounded queues | hostile-value tests in each module |
 | 10 | Collusion-resistant verification; quarantine that survives reconnects | collusion test in `test_e2e_malicious.py` |
 | 11 | Dashboard: admin token login, sessions, CSRF, Origin/Host checks, CSP and headers, safe DOM rendering, hardened HTTP/WebSocket parser | `test_sec_dashboard.py`, `test_sec_http.py`, `property/test_fuzz_http.py` |
 | 12 | Worker package without secrets, QR enrollment, published zip hash, `--diag` never prints secrets | packaging tests |

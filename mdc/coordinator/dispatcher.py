@@ -42,8 +42,11 @@ failure detector's check loop) ends every attempt older than its
 ``timeout_s``: status ``timeout``, ``timed_out`` set, ``TASK_CANCEL`` sent, the
 tasks requeued unless another copy is still in flight.
 
-Every outcome is counted in :class:`~mdc.coordinator.reputation.Reputation`
-(successes and failures by kind; Phase 7 turns the counts into ``rep``/``λ``).
+Every outcome feeds :class:`~mdc.coordinator.reputation.Reputation` (Phase 7):
+a Beta success/failure event and, once per attempt, a λ sample (a late result
+accepted after its timeout is a success but not a second sample). When a
+worker's rep crosses 0.3 downward a ``REPUTATION`` warning is printed once.
+``attempt_sent`` carries ``predicted_R = rep * exp(-λ * predicted_s)``.
 
 Network estimates (Phase 6): every attempt is predicted as
 ``queue_wait + rtt + wire_bytes / bw + compute`` from the shared
@@ -84,6 +87,7 @@ from mdc.coordinator.estimators import Estimators
 from mdc.coordinator.job import Attempt, Job
 from mdc.coordinator.policies.base import Assignment, predict_seconds
 from mdc.coordinator.registry import Registry, WorkerRecord
+from mdc.coordinator.reputation import battery_eligible
 from mdc.coordinator.security_log import SecurityLog
 
 log = logging.getLogger(__name__)
@@ -257,6 +261,15 @@ class Dispatcher:
             bytes_in=len(payload),
             est_rtt_s=round(self.netest.rtt(record.worker_id), 5),
             est_bw_bytes_per_s=round(self.netest.bw(record.worker_id), 1),
+            predicted_R=round(
+                self.reputation.reliability(
+                    record.worker_id,
+                    predicted,
+                    trusted=record.trusted,
+                    eligible=battery_eligible(record.battery, self.cfg.workers.min_battery_pct),
+                ),
+                6,
+            ),
         )
         if self.netlog is not None:
             self.netlog.sent(
@@ -303,7 +316,7 @@ class Dispatcher:
         record = self._finish(attempt, "lost")
         if record is not None:
             record.failed += 1
-        self.reputation.record_failure(attempt.worker_id, "disconnect")
+        self._record_failure(attempt, "disconnect")
         self.events.emit(
             "attempt_lost",
             attempt_id=attempt.attempt_id,
@@ -320,6 +333,19 @@ class Dispatcher:
         if attempts:
             self.on_progress()
         return len(attempts)
+
+    def _record_failure(self, attempt: Attempt, kind: str) -> None:
+        """Reputation + λ sample for a failed attempt; warn once when rep drops below 0.3."""
+        wid = attempt.worker_id
+        self.reputation.record_attempt(wid, True, attempt.predicted_s)
+        if not self.reputation.record_failure(wid, kind):
+            return
+        rep, lam = self.reputation.rep(wid), self.reputation.failure_rate(wid)
+        self.events.emit("reputation_low", worker_id=wid, rep=round(rep, 4), **{"lambda": lam})
+        if self.netlog is not None:
+            self.netlog.local(
+                self._peer(wid), "REPUTATION", f"rep={rep:.2f} λ={lam:.2g}/s", sev="warn"
+            )
 
     def _requeue_and_announce(self, attempt: Attempt) -> None:
         """Requeue a failed attempt's tasks; a RETRY line for each one that is runnable again."""
@@ -357,7 +383,7 @@ class Dispatcher:
             attempt.timed_out = True
             if record is not None:
                 record.failed += 1
-            self.reputation.record_failure(attempt.worker_id, "timeout")
+            self._record_failure(attempt, "timeout")
             waited = now - (attempt.sent_t or now)
             self.events.emit(
                 "attempt_timeout",
@@ -545,6 +571,8 @@ class Dispatcher:
             accepted = [first] if job.mark_done(first, output, attempt.worker_id) else []
         self._finish(attempt, "late_accepted" if late else "ok")
         self.reputation.record_success(attempt.worker_id)
+        if not late:  # a late attempt already counted once, as a timeout
+            self.reputation.record_attempt(attempt.worker_id, False, attempt.predicted_s)
         record = self.registry.get(attempt.worker_id)
         if record is not None:
             record.note_success()
@@ -640,7 +668,7 @@ class Dispatcher:
         record = self._finish(attempt, status)
         if record is not None:
             record.failed += 1
-        self.reputation.record_failure(attempt.worker_id, "error")
+        self._record_failure(attempt, "error")
         self._emit_result(
             attempt, status, (attempt.result_t or 0) - (attempt.sent_t or 0), error=detail
         )

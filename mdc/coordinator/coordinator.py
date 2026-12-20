@@ -302,7 +302,12 @@ class Coordinator:
             "local_bench_ms_per_unit": self.local_bench_ms_per_unit,
             "scheduler": dataclasses.asdict(self.cfg.scheduler),
             "workers": [
-                {**r.snapshot(), **self.estimators.netest.snapshot(r.worker_id)}
+                {
+                    **r.snapshot(),
+                    **self.estimators.netest.snapshot(r.worker_id),
+                    "rep": self.estimators.reputation.rep(r.worker_id),
+                    "lambda": self.estimators.reputation.failure_rate(r.worker_id),
+                }
                 for r in self.registry
             ],
             "tasks": [
@@ -381,7 +386,7 @@ class Coordinator:
             RunTiming(makespan, local_estimate_s(job, speeds, fallback)),
             outcome,
             self.cfg.experiment.seed,
-            self.estimators.netest,
+            self.estimators,
         )
         self._write_json("report.json", report)
         self.last_job, self.last_report = job, report

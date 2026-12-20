@@ -172,8 +172,13 @@ async def test_all_remote_workers_fail_local_fallback(
 
 
 async def test_refusing_worker_backs_off(coordinator: Start, enrolled, worker_proc) -> None:  # type: ignore[no-untyped-def]
-    """A worker that refuses everything (battery 5 %) must not be hammered with tasks."""
-    coord = await coordinator(*FAST_LIVENESS, *JOB, "job.base_tile=64", local_worker=True)
+    """A worker that refuses everything (battery 5 %) must not be hammered with tasks.
+
+    Since Phase 7 the scheduler itself skips workers below ``workers.min_battery_pct``;
+    the floor is 0 here so tasks reach the worker and its own 15 % floor refuses them."""
+    coord = await coordinator(
+        *FAST_LIVENESS, *JOB, "job.base_tile=64", "workers.min_battery_pct=0", local_worker=True
+    )
     await start_workers(coord, enrolled, worker_proc, [["--mock-battery-pct", "5"], SLOW], "refuse")
     loop = asyncio.get_running_loop()
     began = loop.time()

@@ -1,10 +1,10 @@
 """Run summary metrics: ``report.json`` (spec 11.3).
 
 Phase 4 reports what exists so far: attempt counts by final status, timing,
-traffic and per-worker task counts. Fields whose model arrives later
-(reputation and λ in Phase 7, energy in Phase 8, replication in Phase 9,
-verification in Phase 10, RTT/bandwidth estimates in Phase 6) are added by
-those phases, never filled with placeholder values.
+traffic and per-worker task counts. Fields whose model arrives later are added
+by that phase, never filled with placeholder values: RTT/bandwidth (Phase 6),
+``rep_final``/``lambda_final`` (Phase 7), energy (Phase 8), replication
+(Phase 9), verification (Phase 10).
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ from typing import Any
 
 from mdc.common.config import Config
 from mdc.coordinator.dispatcher import TrafficCounters
+from mdc.coordinator.estimators import Estimators
 from mdc.coordinator.job import Job
-from mdc.coordinator.netestimator import NetEstimator
 from mdc.coordinator.registry import Registry
 from mdc.tasks.base import compute_seconds
 
@@ -77,7 +77,7 @@ def build_report(
     timing: RunTiming,
     outcome: dict[str, Any],
     seed: int,
-    netest: NetEstimator | None = None,
+    estimators: Estimators | None = None,
 ) -> dict[str, Any]:
     """All metrics of one run (keys per spec 11.3)."""
     makespan_s, local_estimate = timing.makespan_s, timing.local_estimate_s
@@ -105,9 +105,14 @@ def build_report(
             "charging": record.battery.get("charging") if record.battery else None,
             "ms_per_unit": {k: e.value for k, e in record.speed.items()},
         }
-        if netest is not None:  # Phase 6: the network estimates at the end of the job
+        if estimators is not None:
+            netest, reputation = estimators.netest, estimators.reputation
+            # Phase 6: the network estimates at the end of the job
             per_worker[record.name]["avg_rtt_ms"] = round(netest.rtt(record.worker_id) * 1000, 3)
             per_worker[record.name]["bw_kbps"] = round(netest.bw(record.worker_id) * 8 / 1000, 1)
+            # Phase 7: reliability at the end of the job
+            per_worker[record.name]["rep_final"] = round(reputation.rep(record.worker_id), 4)
+            per_worker[record.name]["lambda_final"] = reputation.failure_rate(record.worker_id)
     return {
         "job_id": job.job_id,
         "job_type": job.job_type,

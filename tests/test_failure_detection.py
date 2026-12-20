@@ -630,6 +630,10 @@ def test_reputation_stub() -> None:
     assert snap["successes"] == 1
     assert snap["failures"] == {"timeout": 1, "disconnect": 0, "error": 0, "wrong_result": 0}
     assert set(snap["failures"]) == set(FAILURE_KINDS)
-    assert rep.snapshot("new") == {"successes": 0, "failures": dict.fromkeys(FAILURE_KINDS, 0)}
+    # Phase 7 added rep/λ/s/f/attempts to the snapshot; the counters stay as they were.
+    new = rep.snapshot("new")
+    assert new["successes"] == 0
+    assert new["failures"] == dict.fromkeys(FAILURE_KINDS, 0)
+    assert new["rep"] == 0.5
     with pytest.raises(ValueError):
         rep.record_failure("w", "sneezed")

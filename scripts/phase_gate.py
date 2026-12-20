@@ -974,6 +974,63 @@ def check_p6(gate: Gate) -> str:
     )
 
 
+P7_PROFILE_ORDER = (
+    "fast-phone",
+    "slow-phone",
+    "flaky-phone",
+    "dropper-phone",
+    "crasher-phone",
+    "laptop-b",
+)  # hetero_faulty6 worker order -> gate-w1..gate-w6
+P7_STABLE = ("fast-phone", "laptop-b")
+P7_FAULTY = ("dropper-phone",)  # drops 20 % of tasks: enough history in any run
+
+
+def check_p7(gate: Gate) -> str:
+    """P7: ``hetero_faulty6`` (its exact worker flags), ``round_robin`` with single-tile
+    chunks on a 1024x1024 image so every worker builds a history -> output_correct;
+    every ``attempt_sent`` has ``predicted_R``; ``report.json`` has ``rep_final`` and
+    ``lambda_final`` per worker and the dropper ends clearly below the stable workers."""
+    _import_repo()
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import local_cluster  # noqa: PLC0415
+
+    profile = local_cluster.load_profile(
+        ROOT / "configs" / "cluster_profiles" / "hetero_faulty6.yaml"
+    )
+    if tuple(w.name for w in profile.workers) != P7_PROFILE_ORDER:
+        raise StepFailed("hetero_faulty6 worker order changed; update P7_PROFILE_ORDER")
+    flags = [
+        [*(["--lab-mode"] if profile.lab_mode else []), "--slots", str(w.slots), *w.args]
+        for w in profile.workers
+    ]
+    run = _cli_job(
+        flags,
+        [
+            "scheduler.policy=round_robin",
+            "chunking.adaptive=false",
+            "chunking.fixed_chunk_tiles=1",
+            "job.base_tile=64",
+            f"job.image_path={ROOT / 'data' / 'images' / 'test_1024.png'}",
+        ],
+    )
+    sent = [e for e in run.events if e["type"] == "attempt_sent"]
+    lacking = [e["attempt_id"] for e in sent if "predicted_R" not in e]
+    if not sent or lacking:
+        raise StepFailed(f"attempt_sent events without predicted_R: {lacking[:3]}")
+    per_worker = run.report["per_worker"]
+    rep = {name: per_worker[f"gate-w{i}"] for i, name in enumerate(P7_PROFILE_ORDER, 1)}
+    missing = [n for n, w in rep.items() if "rep_final" not in w or "lambda_final" not in w]
+    if missing:
+        raise StepFailed(f"report.json lacks rep_final/lambda_final for {missing}")
+    stable = min(rep[n]["rep_final"] for n in P7_STABLE)
+    faulty = max(rep[n]["rep_final"] for n in P7_FAULTY)
+    if faulty > stable - 0.1:
+        raise StepFailed(f"dropper rep {faulty:.2f} not clearly below stable {stable:.2f}")
+    shown = " ".join(f"{n.split('-')[0]}={w['rep_final']:.2f}" for n, w in rep.items())
+    return f"hetero_faulty6 + round_robin x1 tile: output_correct, rep_final {shown}"
+
+
 PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     0: check_p0,
     1: check_p1,
@@ -982,6 +1039,7 @@ PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     4: check_p4,
     5: check_p5,
     6: check_p6,
+    7: check_p7,
 }
 
 
