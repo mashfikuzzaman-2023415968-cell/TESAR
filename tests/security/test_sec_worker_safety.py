@@ -5,8 +5,11 @@ from __future__ import annotations
 import ast
 import asyncio
 import base64
+import contextlib
+import json
 import logging
 import os
+import socket
 import stat
 import subprocess
 import sys
@@ -477,3 +480,61 @@ def test_build_options_and_faults() -> None:
     assert faults.settings.slowdown == 3.0 and shaper.delay_ms == 40
     with pytest.raises(worker_cli.UsageError):
         worker_cli.build_faults(parser.parse_args(["--lab-mode", "--net-bw-kbps", "0"]))
+
+
+async def test_diag_without_join_file_listens_and_tests_tcp(
+    stub: StubCoordinator, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Without a join file, --diag still reports a heard beacon (unverified) and whether the
+    coordinator's port is reachable (plain TCP: there is no pin to check)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    payload = json.dumps(
+        {
+            "type": "MDC_BEACON",
+            "v": 1,
+            "host": "127.0.0.1",
+            "port": stub.port,
+            "coord_id": "c1",
+            "name": "lab",
+            "fp": "sha256:" + "ab" * 32,
+        }
+    ).encode()
+
+    async def announce() -> None:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+            for _ in range(40):
+                sender.sendto(payload, ("127.0.0.1", port))
+                await asyncio.sleep(0.05)
+
+    parser = worker_cli.build_parser()
+    base = ["--battery", "mock", "--diag-listen-s", "2", "--discovery-port", str(port)]
+    args = parser.parse_args(
+        [*base, "--multicast-group", "", "--coordinator", f"127.0.0.1:{stub.port}"]
+    )
+    sender = asyncio.create_task(announce())
+    try:
+        assert await worker_cli.run_diag(args, None) == 0
+    finally:
+        sender.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await sender
+    out = capsys.readouterr().out
+    assert f"heard 127.0.0.1:{stub.port} fp=sha256:{'ab' * 32} (not checked: no join file)" in out
+    assert "TCP to" in out and "ok: the port is reachable" in out
+    unreachable = parser.parse_args(
+        [
+            "--battery",
+            "mock",
+            "--diag-listen-s",
+            "0.2",
+            "--discovery-port",
+            "0",
+            "--coordinator",
+            "127.0.0.1:1",
+        ]
+    )
+    assert await worker_cli.run_diag(unreachable, None) == 0
+    out = capsys.readouterr().out
+    assert "none." in out and "failed" in out and "firewall?" in out

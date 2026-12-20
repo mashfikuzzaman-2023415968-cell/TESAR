@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
+import socket
 import stat
+import subprocess
+import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -18,6 +23,8 @@ from mdc.common.logging_setup import setup_logging, teardown_logging
 from mdc.common.redact import MASK, RedactingFilter, is_secret_key, redact, redact_text
 from mdc.common.safe_names import sanitize_for_log, validate_id, validate_name
 from mdc.coordinator.security_log import SECURITY_EVENTS, SecurityLog, read_security_log
+from mdc.dashboard.auth import ensure_admin_token
+from tests.helpers.procs import child_env
 
 pytestmark = pytest.mark.security
 
@@ -291,3 +298,56 @@ def test_security_log_fields_cannot_overwrite_the_event_type(field: str) -> None
     with pytest.raises(ValueError, match="may not be named"):
         sec_log.emit("validation_failed", **{field: "ip_banned"})
     assert sec_log.records == []
+
+
+@pytest.mark.timeout(60)
+def test_coordinator_diag_never_prints_secrets(
+    tmp_state_dir: Path, enrolled: Callable[..., Path], tmp_path: Path
+) -> None:
+    """``coordinator --diag`` shows the fingerprint, never a join code, device secret, the
+    certificate key or the dashboard token (spec Phase 12, S.10)."""
+    code = C.read_join_file(enrolled("phone-diag"))
+    token = ensure_admin_token(tmp_state_dir)
+    key_pem = (tmp_state_dir / "tls" / "key.pem").read_text()
+
+    def free(kind: int) -> int:
+        with socket.socket(socket.AF_INET, kind) as s:
+            s.bind(("127.0.0.1", 0))
+            return int(s.getsockname()[1])
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "mdc.coordinator",
+            "--diag",
+            "--set",
+            f"security.state_dir={tmp_state_dir}",
+            "--set",
+            f"network.tcp_port={free(socket.SOCK_STREAM)}",
+            "--set",
+            f"dashboard.port={free(socket.SOCK_STREAM)}",
+            "--set",
+            "network.beacon_modes=[]",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+        cwd=tmp_path,
+        env=child_env(),
+    )
+    text = result.stdout + result.stderr
+    assert result.returncode == 0, text
+    assert code.fp in text  # the one thing workers need, shown on purpose
+    for secret in (
+        token,
+        code.secret.hex(),
+        base64.urlsafe_b64encode(code.secret).decode().rstrip("="),
+        base64.b64encode(code.secret).decode(),
+        C.encode_join_code(code),
+        key_pem.splitlines()[1],
+    ):
+        assert secret not in text
+    assert "MDC1." not in text
+    assert "PRIVATE KEY" not in text
