@@ -24,10 +24,22 @@ into :class:`WorkerView`), ``wire_bytes`` is the chunk's exact raw size (one
 shared halo) times the observed compression ratio of its task kind and
 direction, and ``queue_wait_s`` is the remaining predicted time of the
 worker's in-flight attempts divided by its slots.
+
+Energy (spec Phase 8)::
+
+    energy_j = p_compute_w * compute_s + p_tx_w * transfer_s
+
+Queue wait is not in it: a device waiting for its turn is not computing or
+transmitting for this chunk. ``WorkerView.energy_headroom_j`` is what the
+device may still spend in this job (``inf`` for the trusted local worker,
+for charging devices and when budgets are off); a policy must never hand a
+worker a chunk it cannot afford (:meth:`SchedulingContext.affordable`), and
+the scheduler re-checks every assignment against the live ledger anyway.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -65,6 +77,9 @@ class WorkerView:
     inflight_remaining_s: float = 0.0  # sum of remaining predicted time of in-flight attempts
     failure_rate_per_s: float = 0.0  # λ, failures per second of assigned work (Phase 7)
     rep: float = 0.5  # Beta reputation, expected P(success) (Phase 7)
+    p_compute_w: float = 0.0  # power while computing (Phase 8 energy model)
+    p_tx_w: float = 0.0  # power while transferring
+    energy_headroom_j: float = math.inf  # budget - spent - committed (inf = no limit)
 
     def speed(self, kind: str) -> float:
         """ms per work unit for ``kind`` (measured, else benchmark)."""
@@ -153,6 +168,23 @@ class SchedulingContext:
             + self.compute_s(task_ids, worker)
         )
 
+    def energy_j(self, task_ids: list[str] | tuple[str, ...], worker: WorkerView) -> float:
+        """Predicted energy of a chunk on ``worker``: ``p_compute*compute + p_tx*transfer``."""
+        return worker.p_compute_w * self.compute_s(
+            task_ids, worker
+        ) + worker.p_tx_w * self.transfer_s(task_ids, worker)
+
+    def affordable(
+        self,
+        task_ids: list[str] | tuple[str, ...],
+        worker: WorkerView,
+        already_j: float = 0.0,
+    ) -> bool:
+        """Can ``worker`` pay for this chunk on top of ``already_j`` given out this round?"""
+        if math.isinf(worker.energy_headroom_j):
+            return True
+        return already_j + self.energy_j(task_ids, worker) <= worker.energy_headroom_j + 1e-9
+
 
 def chunk_compute_s(
     job: Job, task_ids: list[str] | tuple[str, ...], speed: Callable[[str], float]
@@ -205,6 +237,25 @@ def predict_seconds(
     bytes_in, bytes_out = chunk_wire_bytes(job, task_ids, compression)
     transfer = rtt_s + (bytes_in + bytes_out) / max(1.0, bw_bytes_per_s)
     return queue_wait_s + transfer + chunk_compute_s(job, task_ids, speed)
+
+
+def predict_energy_j(
+    job: Job,
+    task_ids: list[str] | tuple[str, ...],
+    speed: Callable[[str], float],
+    rtt_s: float,
+    bw_bytes_per_s: float,
+    compression: dict[str, tuple[float, float]],
+    power_w: tuple[float, float],
+) -> float:
+    """The energy of :meth:`SchedulingContext.energy_j` from plain values (dispatcher).
+
+    ``power_w`` is ``(p_compute_w, p_tx_w)`` of the device's class.
+    """
+    bytes_in, bytes_out = chunk_wire_bytes(job, task_ids, compression)
+    transfer = rtt_s + (bytes_in + bytes_out) / max(1.0, bw_bytes_per_s)
+    p_compute, p_tx = power_w
+    return p_compute * chunk_compute_s(job, task_ids, speed) + p_tx * transfer
 
 
 class Policy(Protocol):

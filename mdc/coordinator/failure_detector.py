@@ -4,7 +4,8 @@ timeouts (spec Phase 5 items 1-2; the keepalive part arrived in Phase 4).
 Every ``liveness.ping_interval_s`` a ``PING{seq, t_c}`` goes to every
 connected worker. Without it an idle worker's connection would hit the
 coordinator's ``idle_read_timeout_s`` (and the worker's own read timeout) and
-drop. Each ``PONG`` updates the worker's ``last_pong_t`` and battery reading.
+drop. Each ``PONG`` updates the worker's ``last_pong_t`` and battery reading,
+and feeds the battery sample to the energy model (measured energy, Phase 8).
 
 RTT samples are timed on the coordinator's own clock: the send time of each
 ``seq`` is remembered and compared with the PONG's arrival. The echoed ``t_c``
@@ -134,6 +135,9 @@ class FailureDetector:
             return None
         record.last_pong_t = now
         record.battery = clamp_battery(header["battery"])
+        if self.estimators is not None:
+            # Measured energy (Phase 8): integrate battery current between PONGs on our clock.
+            self.estimators.energy.on_battery(record, record.battery, now)
         record.reported_active = int(header.get("active_tasks", 0))
         record.reported_queued = int(header.get("queued_tasks", 0))
         if record.state is WorkerState.SUSPECT:

@@ -3,8 +3,10 @@
 Phase 4 reports what exists so far: attempt counts by final status, timing,
 traffic and per-worker task counts. Fields whose model arrives later are added
 by that phase, never filled with placeholder values: RTT/bandwidth (Phase 6),
-``rep_final``/``lambda_final`` (Phase 7), energy (Phase 8), replication
-(Phase 9), verification (Phase 10).
+``rep_final``/``lambda_final`` (Phase 7), energy (Phase 8: per worker
+``energy_pred_j``, ``energy_meas_j``, ``battery_start``, ``budget_j``,
+``idle_baseline_w``; top-level ``idle_baseline_w``), replication (Phase 9),
+verification (Phase 10).
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from mdc.common.config import Config
 from mdc.coordinator.dispatcher import TrafficCounters
 from mdc.coordinator.estimators import Estimators
 from mdc.coordinator.job import Job
-from mdc.coordinator.registry import Registry
+from mdc.coordinator.registry import Registry, WorkerRecord
 from mdc.tasks.base import compute_seconds
 
 FINAL_STAGE = 3  # stage 3 always runs on the coordinator
@@ -113,6 +115,7 @@ def build_report(
             # Phase 7: reliability at the end of the job
             per_worker[record.name]["rep_final"] = round(reputation.rep(record.worker_id), 4)
             per_worker[record.name]["lambda_final"] = reputation.failure_rate(record.worker_id)
+            per_worker[record.name].update(_energy_fields(record, estimators))
     return {
         "job_id": job.job_id,
         "job_type": job.job_type,
@@ -144,5 +147,34 @@ def build_report(
         "bytes_sent": traffic.bytes_sent,
         "bytes_received": traffic.bytes_received,
         "avg_chunk_tiles": round(sum(chunk_sizes) / len(chunk_sizes), 3) if chunk_sizes else None,
+        **({} if estimators is None else {"idle_baseline_w": _idle_total(registry, estimators)}),
         "per_worker": per_worker,
     }
+
+
+def _energy_fields(record: WorkerRecord, estimators: Estimators) -> dict[str, Any]:
+    """Phase 8 per-worker energy: model (spent + still committed), measured, battery, budget."""
+    energy = estimators.energy
+    measured = energy.measured_j(record)
+    idle = energy.idle_baseline_w.get(record.worker_id)
+    return {
+        "energy_pred_j": round(record.energy_spent_j + record.energy_committed_j, 4),
+        "energy_meas_j": round(measured, 4) if measured is not None else None,
+        "battery_start": record.battery_start,
+        "budget_j": round(record.budget_j, 3) if record.budget_j is not None else None,
+        "idle_baseline_w": round(idle, 4) if idle is not None else None,
+    }
+
+
+def _idle_total(registry: Registry, estimators: Estimators) -> float | None:
+    """Sum of the remote workers' idle baselines (``None`` if none is known).
+
+    Spec 11.3 lists one ``idle_baseline_w``; the per-worker values are in
+    ``per_worker`` (DECISIONS.md, Phase 8).
+    """
+    known: list[float] = []
+    for record in registry:
+        baseline = estimators.energy.idle_baseline_w.get(record.worker_id)
+        if not record.trusted and baseline is not None:
+            known.append(baseline)
+    return round(sum(known), 4) if known else None

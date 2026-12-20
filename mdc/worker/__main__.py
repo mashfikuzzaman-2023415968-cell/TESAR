@@ -98,6 +98,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--mock-battery-pct", type=float, default=80.0)
     p.add_argument("--mock-drain-pct-per-min", type=float, default=0.5)
     p.add_argument(
+        "--mock-charging",
+        action="store_true",
+        help="the mock battery reports a charger (tests the 'unless charging' rules)",
+    )
+    p.add_argument(
         "--min-battery", type=float, default=15.0, help="refuse tasks below this %% unless charging"
     )
     p.add_argument("--task-max-s", type=float, default=120.0, help="per-task CPU time limit")
@@ -249,7 +254,9 @@ async def run_diag(args: argparse.Namespace, join: JoinCode | None) -> int:
         print(f"  join addr: {join.host}:{join.port}")
     else:
         print("  identity:  (no credentials given)")
-    battery = make_battery(args.battery, args.mock_battery_pct, args.mock_drain_pct_per_min)
+    battery = make_battery(
+        args.battery, args.mock_battery_pct, args.mock_drain_pct_per_min, args.mock_charging
+    )
     print(f"  battery:   {type(battery).__name__} -> {battery.read()}")
     print(f"  benchmark: {run_benchmark():.3f} ms per work unit")
     if join is not None:
@@ -317,7 +324,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         log.warning("lab mode enabled: faults=%s", faults.settings)
     if args.insecure_dev:
         print(f"{RED}*** INSECURE DEV MODE: no TLS (loopback only) ***{RESET}", file=sys.stderr)
-    battery = make_battery(args.battery, args.mock_battery_pct, args.mock_drain_pct_per_min)
+    battery = make_battery(
+        args.battery, args.mock_battery_pct, args.mock_drain_pct_per_min, args.mock_charging
+    )
     name = "local" if args.local else (args.name or join.name)
     netlog = netlog_from_args(args, f"worker:{name}")
     netlog.add_file(log_dir / f"{stem}-net.log")

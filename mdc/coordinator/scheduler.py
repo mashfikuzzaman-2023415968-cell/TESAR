@@ -27,8 +27,25 @@ Never let a job hang (spec Phase 5 item 3):
   once per task. Without a local worker a warning is logged once and the task
   stays with the policy;
 * **local takeover**: when no remote worker is ACTIVE (all dead, left or
-  quarantined), the local worker runs the
-  ready tasks itself, even with ``scheduler.allow_local: false``.
+  quarantined), or every ACTIVE remote worker is below the battery floor or
+  out of energy budget (Phase 8), the local worker runs the ready tasks
+  itself, even with ``scheduler.allow_local: false``.
+
+Energy (spec Phase 8), enforced here for **every** policy, because protecting
+volunteers' batteries is a safety rule, not a preference:
+
+* the battery floor (``workers.min_battery_pct``, unless charging) stays in
+  :meth:`Scheduler.eligible` through ``battery_eligible``; while a job runs the
+  first refusal is announced (``worker_ineligible_battery`` + an ``ENERGY``
+  line), again only after the worker recovered and dropped again;
+* each round fixes the job budget of workers seen for the first time
+  (``EnergyModel.consider``) and drops remote workers that cannot afford the
+  next ready task (one tile; ``energy_budget_exhausted`` + ``ENERGY`` once per
+  job);
+* every assignment a policy returns is re-checked against the live ledger
+  (commitments of the sends just made included) before it is sent.
+
+The trusted local worker is exempt from all three.
 
 The loop is stopped with a flag plus a wake-up plus cancellation, never
 cancellation alone, and waits with :func:`wait_event` (``asyncio.wait_for``
@@ -43,10 +60,17 @@ import logging
 from typing import Any
 
 from mdc.common.config import Config
+from mdc.common.netlog import WARN
 from mdc.common.timeutil import monotonic, wait_event
 from mdc.coordinator.estimators import Estimators
 from mdc.coordinator.job import RUNNABLE, Job, TaskNode
-from mdc.coordinator.policies.base import Assignment, Policy, SchedulingContext, WorkerView
+from mdc.coordinator.policies.base import (
+    Assignment,
+    Policy,
+    SchedulingContext,
+    WorkerView,
+    predict_energy_j,
+)
 from mdc.coordinator.registry import Registry, WorkerRecord
 from mdc.coordinator.reputation import battery_eligible
 
@@ -184,7 +208,87 @@ class Scheduler:
             return set(), 0
         return {t.task_id for t in exhausted}, self._send_local(job, exhausted, "max_attempts")
 
+    # ---------------------------------------------------------------- energy
+
+    def task_energy_j(self, job: Job, task_ids: tuple[str, ...], record: WorkerRecord) -> float:
+        """Predicted energy of a chunk on ``record`` (same formula as the dispatcher's)."""
+        netest = self.estimators.netest
+        return predict_energy_j(
+            job,
+            task_ids,
+            record.ms_per_unit,
+            netest.rtt(record.worker_id),
+            netest.bw(record.worker_id),
+            netest.compression_table(),
+            self.estimators.energy.powers(record.device_class),
+        )
+
+    def _emit(self, event: str, **fields: Any) -> None:
+        events = getattr(self.dispatcher, "events", None)
+        if events is not None:
+            events.emit(event, **fields)
+
+    def _energy_line(self, record: WorkerRecord, text: str, **fields: Any) -> None:
+        netlog = getattr(self.dispatcher, "netlog", None)
+        if netlog is not None:
+            netlog.local(record.peer(), "ENERGY", text, sev=WARN, **fields)
+
+    def _battery_ok(self, record: WorkerRecord) -> bool:
+        """Battery floor check; announces the first refusal per job (re-armed on recovery)."""
+        floor = self.cfg.workers.min_battery_pct
+        if battery_eligible(record.battery, floor):
+            record.battery_low_announced = False
+            return True
+        if not record.battery_low_announced:
+            record.battery_low_announced = True
+            pct = record.battery.get("pct")
+            self._emit("worker_ineligible_battery", worker_id=record.worker_id, pct=pct)
+            self._energy_line(
+                record,
+                "battery below floor; no new tasks",
+                pct=f"{pct:.0f}%" if pct is not None else None,
+                floor=f"{floor:.0f}%",
+            )
+        return False
+
+    def _budget_ok(self, job: Job, first: TaskNode, record: WorkerRecord) -> bool:
+        """Can ``record`` afford ``first`` as a single tile? Announces exhaustion once per job."""
+        energy = self.estimators.energy
+        if energy.affordable(record, self.task_energy_j(job, (first.task_id,), record)):
+            return True
+        if not record.budget_announced:
+            record.budget_announced = True
+            self._emit(
+                "energy_budget_exhausted",
+                worker_id=record.worker_id,
+                spent_j=round(record.energy_spent_j, 3),
+                committed_j=round(record.energy_committed_j, 3),
+                budget_j=round(record.budget_j or 0.0, 3),
+            )
+            self._energy_line(
+                record,
+                "job energy budget exhausted; no new tasks",
+                spent=f"{record.energy_spent_j + record.energy_committed_j:.0f}J",
+                budget=f"{record.budget_j or 0.0:.0f}J",
+            )
+        return False
+
+    def _energy_usable(self, job: Job, first: TaskNode) -> set[str]:
+        """Ids of ACTIVE remote workers allowed new work by battery floor and budget.
+
+        Also fixes the budget of workers seen for the first time in this job.
+        Every ACTIVE remote worker is checked (not only those with free
+        capacity), so the announcements and the takeover decision see all of them.
+        """
+        usable: set[str] = set()
+        for record in self.registry.remote_active():
+            self.estimators.energy.consider(record)
+            if self._battery_ok(record) and self._budget_ok(job, first, record):
+                usable.add(record.worker_id)
+        return usable
+
     def _view(self, record: WorkerRecord, now: float) -> WorkerView:
+        p_compute, p_tx = self.estimators.energy.powers(record.device_class)
         return WorkerView(
             worker_id=record.worker_id,
             name=record.name,
@@ -200,6 +304,9 @@ class Scheduler:
             inflight_remaining_s=self.inflight_remaining_s(record, now),
             failure_rate_per_s=self.estimators.reputation.failure_rate(record.worker_id),
             rep=self.estimators.reputation.rep(record.worker_id),
+            p_compute_w=p_compute,
+            p_tx_w=p_tx,
+            energy_headroom_j=self.estimators.energy.headroom_j(record),
         )
 
     def schedule_once(self) -> int:
@@ -219,7 +326,12 @@ class Scheduler:
             # Every remote worker is gone: the local worker finishes the job even
             # with allow_local false. A job must never hang.
             return sent + self._send_local(job, ready, "no_remote_workers")
-        workers = self.eligible()
+        usable = self._energy_usable(job, ready[0])
+        if not usable:
+            # Remote workers exist, but none may take work (battery floor or energy
+            # budget): the trusted local worker finishes the job (never hang).
+            return sent + self._send_local(job, ready, "no_affordable_workers")
+        workers = [r for r in self.eligible() if r.trusted or r.worker_id in usable]
         if not workers:
             return sent
         now = monotonic()
@@ -247,6 +359,8 @@ class Scheduler:
                 continue
             if any(a.worker_id == record.worker_id for t in ids for a in job.inflight_attempts(t)):
                 continue  # a second copy must run on a different device
+            if not self.estimators.energy.affordable(record, self.task_energy_j(job, ids, record)):
+                continue  # the live ledger says no, whatever the policy decided
             if self.dispatcher.send(assignment) is not None:
                 taken.update(ids)
                 sent += 1

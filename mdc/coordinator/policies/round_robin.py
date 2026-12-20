@@ -6,6 +6,9 @@ local worker takes part only if ``scheduler.allow_local`` is true.
 
 The rotation position persists between scheduling rounds, so load spreads
 evenly even when only one worker frees up at a time.
+
+Energy (Phase 8): a worker that cannot afford the tile is passed over and
+the tile goes to the next worker in the rotation.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ class RoundRobinPolicy:
             key=lambda w: w.worker_id,
         )
         free = {w.worker_id: w.free for w in workers}
+        given_j = dict.fromkeys(free, 0.0)  # energy handed out this round, per worker
         out: list[Assignment] = []
         tasks = [t for t in ctx.ready if t.task_id not in ctx.blocked]
         while tasks and workers and any(f > 0 for f in free.values()):
@@ -37,8 +41,12 @@ class RoundRobinPolicy:
             for _ in range(len(workers)):
                 worker = workers[self._next % len(workers)]
                 self._next += 1
-                if free[worker.worker_id] > 0:
-                    out.append(Assignment((task.task_id,), worker.worker_id))
+                ids = (task.task_id,)
+                if free[worker.worker_id] > 0 and ctx.affordable(
+                    ids, worker, given_j[worker.worker_id]
+                ):
+                    out.append(Assignment(ids, worker.worker_id))
                     free[worker.worker_id] -= 1
+                    given_j[worker.worker_id] += ctx.energy_j(ids, worker)
                     break
         return out

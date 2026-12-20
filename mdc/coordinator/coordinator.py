@@ -301,6 +301,9 @@ class Coordinator:
             "policy": self.cfg.scheduler.policy,
             "local_bench_ms_per_unit": self.local_bench_ms_per_unit,
             "scheduler": dataclasses.asdict(self.cfg.scheduler),
+            # Phase 8: what the energy check used (the offline MILP needs the same numbers)
+            "energy": dataclasses.asdict(self.cfg.energy),
+            "min_battery_pct": self.cfg.workers.min_battery_pct,
             "workers": [
                 {
                     **r.snapshot(),
@@ -346,6 +349,9 @@ class Coordinator:
         self._job_done = asyncio.Event()
         self.events.reset_clock()
         self.assembler.start_reference(job)
+        # Phase 8: fix the first budgets and the idle baselines before the snapshot,
+        # so snapshot.json shows exactly what the scheduler will enforce.
+        self.estimators.energy.start_job(self.registry)
         self._write_json("snapshot.json", self.snapshot(job))
         grid = job.grid
         self.events.emit(
@@ -376,6 +382,7 @@ class Coordinator:
             outcome = await self.assembler.finish(job)
         finally:
             self.scheduler.stop_job()
+            self.estimators.energy.end_job()
             self.job = None
         speeds, fallback = self._local_speeds()
         report = build_report(
