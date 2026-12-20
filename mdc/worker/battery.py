@@ -334,25 +334,27 @@ def make_battery(
     kind: str,
     mock_pct: float = 80.0,
     mock_drain: float = 0.5,
+    mock_charging: bool = False,
 ) -> TermuxBattery | SysfsBattery | MockBattery:
     """Provider for ``--battery auto|termux|sysfs|mock``.
 
     ``auto``: termux if ``termux-battery-status`` exists, else sysfs if a
-    battery exists, else mock.
+    battery exists, else mock. ``mock_charging`` (``--mock-charging``) makes
+    the mock report a plugged-in charger; real providers ignore it.
     """
     if kind == "termux":
         return TermuxBattery()
     if kind == "sysfs":
         return SysfsBattery()
     if kind == "mock":
-        return MockBattery(mock_pct, mock_drain)
+        return MockBattery(mock_pct, mock_drain, charging=mock_charging)
     if kind != "auto":
         raise ValueError(f"unknown battery provider {kind!r}")
     if TermuxBattery.available():
         return TermuxBattery()
     if find_sysfs_battery() is not None:
         return SysfsBattery()
-    return MockBattery(mock_pct, mock_drain)
+    return MockBattery(mock_pct, mock_drain, charging=mock_charging)
 
 
 def battery_allows_work(reading: dict[str, Any], min_pct: float) -> bool:

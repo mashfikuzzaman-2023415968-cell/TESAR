@@ -55,6 +55,18 @@ Network estimates (Phase 6): every attempt is predicted as
 Each send records the input's compression ratio; each accepted result
 records the output's ratio and a passive bandwidth sample.
 
+Energy ledger (Phase 8): every send commits the attempt's predicted energy
+(``p_compute * compute + p_tx * transfer`` for the worker's device class,
+logged as ``attempt_sent.predicted_energy_j``). Every way an attempt ends goes
+through :meth:`Dispatcher._finish`, which settles it exactly once: a result
+that arrived (``ok``, or a stale ``late``) is charged the energy computed from
+the measured times (worker ``compute_ms``, already clamped to the round trip
+we measured, plus the rest of the round trip minus queueing as transfer); a
+failed attempt (timeout, lost, error, rejected, cancelled) is charged its
+prediction, since the device probably did part of the work. A late result
+accepted after a timeout finds its attempt already settled and is not charged
+twice.
+
 Console (R6): every ``TASK_ASSIGN``, ``TASK_RESULT`` and ``TASK_CANCEL`` is a
 NET line, as are ``INTEGRITY_FAIL``, ``INVALID``, ``TIMEOUT``, ``RETRY``,
 and ``LATE`` (an error backoff is the ``worker_cooldown`` event; the
@@ -85,7 +97,7 @@ from mdc.common.timeutil import monotonic
 from mdc.common.validation import ValidationError, clamp_durations, validate_json_result
 from mdc.coordinator.estimators import Estimators
 from mdc.coordinator.job import Attempt, Job
-from mdc.coordinator.policies.base import Assignment, predict_seconds
+from mdc.coordinator.policies.base import Assignment, predict_energy_j, predict_seconds
 from mdc.coordinator.registry import Registry, WorkerRecord
 from mdc.coordinator.reputation import battery_eligible
 from mdc.coordinator.security_log import SecurityLog
@@ -93,6 +105,7 @@ from mdc.coordinator.security_log import SecurityLog
 log = logging.getLogger(__name__)
 
 UNSOLICITED_PER_MINUTE = 3
+MEASURED_STATUSES = frozenset({"ok", "late"})  # a result arrived: charge measured times
 SHOWN_ID_CHARS = 12
 
 
@@ -156,6 +169,7 @@ class Dispatcher:
         self.estimators = estimators if estimators is not None else Estimators.from_config(config)
         self.reputation = self.estimators.reputation
         self.netest = self.estimators.netest
+        self.energy = self.estimators.energy
         self.job: Job | None = None
         self.traffic = TrafficCounters()
         self._attempt_session: dict[str, str] = {}
@@ -193,6 +207,36 @@ class Dispatcher:
             self.queue_wait_s(record),
             self.netest.compression_table(),
         )
+
+    def predict_energy_j(
+        self, task_ids: list[str] | tuple[str, ...], record: WorkerRecord
+    ) -> float:
+        """Predicted energy of a chunk on ``record`` (compute + transfer, no queue wait)."""
+        if self.job is None:
+            return 0.0
+        return predict_energy_j(
+            self.job,
+            task_ids,
+            record.ms_per_unit,
+            self.netest.rtt(record.worker_id),
+            self.netest.bw(record.worker_id),
+            self.netest.compression_table(),
+            self.energy.powers(record.device_class),
+        )
+
+    def measured_energy_j(self, attempt: Attempt, record: WorkerRecord) -> float:
+        """Energy from the measured times of an answered attempt.
+
+        compute = the worker's ``compute_ms`` (clamped to our measured round trip
+        when the result arrived); transfer = round trip - compute - queueing.
+        Queueing is excluded because a device waiting for its turn is idle for
+        this attempt (same split as ``metrics.busy_seconds``).
+        """
+        compute_s = (attempt.compute_ms or 0.0) / 1000.0
+        total_s = (attempt.result_t or attempt.sent_t or 0.0) - (attempt.sent_t or 0.0)
+        queue_s = (attempt.queue_ms or 0.0) / 1000.0
+        transfer_s = max(0.0, total_s - compute_s - queue_s)
+        return self.energy.predict_j(record.device_class, compute_s, transfer_s)
 
     def timeout_s(self, predicted_s: float) -> float:
         """``max(min, factor * predicted + slack)`` (spec Phase 5 item 2 enforces it)."""
@@ -235,7 +279,9 @@ class Dispatcher:
             timeout_s=self.timeout_s(predicted),
             bytes_in=len(payload),
         )
+        energy_j = self.predict_energy_j(task_ids, record)
         job.start_attempt(attempt)
+        self.energy.commit(record, attempt.attempt_id, energy_j)
         record.inflight[attempt.attempt_id] = attempt
         record.attempts_sent += 1
         record.chunk_tiles_sent += len(task_ids)
@@ -270,6 +316,7 @@ class Dispatcher:
                 ),
                 6,
             ),
+            predicted_energy_j=round(energy_j, 4),
         )
         if self.netlog is not None:
             self.netlog.sent(
@@ -300,13 +347,21 @@ class Dispatcher:
     # -------------------------------------------------------------- failures
 
     def _finish(self, attempt: Attempt, status: str) -> WorkerRecord | None:
-        """Close an attempt: status, inflight bookkeeping."""
+        """Close an attempt: status, inflight bookkeeping, energy settlement (once)."""
         attempt.status = status
         if attempt.result_t is None:
             attempt.result_t = monotonic()
         record = self.registry.get(attempt.worker_id)
         if record is not None:
             record.inflight.pop(attempt.attempt_id, None)
+        predicted = self.energy.committed_j(attempt.attempt_id)
+        if predicted is not None:  # None: already settled (e.g. late result after a timeout)
+            charged = (
+                self.measured_energy_j(attempt, record)
+                if record is not None and status in MEASURED_STATUSES
+                else predicted
+            )
+            self.energy.settle(record, attempt.attempt_id, charged)
         return record
 
     def mark_lost(self, attempt: Attempt, reason: str) -> None:

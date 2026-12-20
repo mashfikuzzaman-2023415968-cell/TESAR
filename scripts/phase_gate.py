@@ -1031,6 +1031,59 @@ def check_p7(gate: Gate) -> str:
     return f"hetero_faulty6 + round_robin x1 tile: output_correct, rep_final {shown}"
 
 
+P8_EXTRA_WORKERS = (
+    ["--battery", "mock", "--mock-battery-pct", "15"],  # below the 20 % floor: no tasks
+    ["--battery", "mock", "--mock-battery-pct", "15", "--mock-charging"],  # charging: allowed
+)
+P8_REPORT_FIELDS = ("energy_pred_j", "energy_meas_j", "battery_start", "budget_j")
+
+
+def check_p8(gate: Gate) -> str:
+    """P8: the ``hetero5`` profile (its exact worker flags) plus a 15 % worker and a 15 %
+    charging worker run a small job with ``fastest`` through the real CLI ->
+    output_correct; every ``attempt_sent`` has ``predicted_energy_j``; the 15 % worker
+    gets no attempt and one ``worker_ineligible_battery`` event; the coordinator console
+    shows ``ENERGY``; ``report.json`` has the energy fields for every worker."""
+    _import_repo()
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import local_cluster  # noqa: PLC0415
+
+    profile = local_cluster.load_profile(ROOT / "configs" / "cluster_profiles" / "hetero5.yaml")
+    flags = [
+        [*(["--lab-mode"] if profile.lab_mode else []), "--slots", str(w.slots), *w.args]
+        for w in profile.workers
+    ]
+    flags.extend(list(extra) for extra in P8_EXTRA_WORKERS)
+    low_name, plugged_name = f"gate-w{len(flags) - 1}", f"gate-w{len(flags)}"
+    run = _cli_job(
+        flags,
+        ["scheduler.policy=fastest", "job.base_tile=64", "network.max_connections_per_ip=16"],
+    )
+    sent = [e for e in run.events if e["type"] == "attempt_sent"]
+    lacking = [e["attempt_id"] for e in sent if "predicted_energy_j" not in e]
+    if not sent or lacking:
+        raise StepFailed(f"attempt_sent events without predicted_energy_j: {lacking[:3]}")
+    per_worker = run.report["per_worker"]
+    low_id = per_worker[low_name]["worker_id"]
+    if any(e["worker_id"] == low_id for e in sent):
+        raise StepFailed("the 15 % (not charging) worker was sent an attempt")
+    announced = [e for e in run.events if e["type"] == "worker_ineligible_battery"]
+    if [e["worker_id"] for e in announced] != [low_id]:
+        raise StepFailed(f"expected one worker_ineligible_battery for {low_name}: {announced}")
+    _require_net(run.coord_out, ("ENERGY",), "coordinator")
+    missing = [n for n, w in per_worker.items() if any(f not in w for f in P8_REPORT_FIELDS)]
+    if missing:
+        raise StepFailed(f"report.json lacks energy fields for {missing}")
+    if per_worker[plugged_name]["budget_j"] is not None:
+        raise StepFailed("the charging worker must have no energy budget")
+    spent = sum(w["energy_pred_j"] for w in per_worker.values())
+    return (
+        f"hetero5 + 15% + 15% charging, fastest: output_correct, {len(sent)} attempts with "
+        f"predicted_energy_j, 15% worker 0 attempts + 1 worker_ineligible_battery, "
+        f"model energy {spent:.1f} J"
+    )
+
+
 PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     0: check_p0,
     1: check_p1,
@@ -1040,6 +1093,7 @@ PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     5: check_p5,
     6: check_p6,
     7: check_p7,
+    8: check_p8,
 }
 
 

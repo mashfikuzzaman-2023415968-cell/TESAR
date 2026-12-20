@@ -264,3 +264,11 @@ after it has recovered above 0.3 and drops again); on a console that cannot prin
 ```
 2026-12-19 14:05:10.204  NET  coord         ·  phone-b@192.168.0.31   REPUTATION    rep=0.28 λ=0.04/s
 ```
+
+Phase 8 adds two energy warnings, each printed once per job: a worker below the battery floor
+(again only after it recovered and dropped again) and a worker whose job energy budget is used
+up. The worker's connection is untouched; it just gets no new tasks:
+```
+2026-12-19 14:06:02.118  NET  coord         ·  old-phone@192.168.0.40  ENERGY       battery below floor; no new tasks pct=15% floor=20%
+2026-12-19 14:06:31.502  NET  coord         ·  phone-a@192.168.0.23   ENERGY        job energy budget exhausted; no new tasks spent=216J budget=216J
+```

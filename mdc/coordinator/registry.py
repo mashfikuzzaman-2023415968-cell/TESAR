@@ -24,7 +24,8 @@ Fields beyond spec 7.1 (``speed``, ``tiles_done``, ``attempts_sent``,
 theirs (battery at job start in Phase 8). Phase 5 added ``error_streak`` and
 ``cooldown_until`` (error backoff) and ``reported_active``/``reported_queued``
 (queue info from PONGs); Phase 6 added ``probe_id`` and ``probe_sent_t`` (the
-bandwidth probe in flight).
+bandwidth probe in flight); Phase 8 added ``energy_committed_j``, ``budget_j``,
+``battery_start`` and the two once-per-job ENERGY announcement flags.
 """
 
 from __future__ import annotations
@@ -114,6 +115,13 @@ class WorkerRecord:
     cooldown_until: float = 0.0  # not scheduled before this time (monotonic)
     probe_id: str | None = None  # the bandwidth PROBE in flight (Phase 6)
     probe_sent_t: float | None = None  # when we sent it (our clock; the echo is not trusted)
+    # Phase 8 energy (spec 7.1 names them): what the job has reserved on this device,
+    # its job budget (None = no limit) and its battery level when first seen in the job.
+    energy_committed_j: float = 0.0
+    budget_j: float | None = None
+    battery_start: float | None = None
+    battery_low_announced: bool = False  # worker_ineligible_battery sent (re-armed on recovery)
+    budget_announced: bool = False  # energy_budget_exhausted sent (once per job)
 
     def ms_per_unit(self, kind: str) -> float:
         """Measured ms per work unit for ``kind``, else the benchmark value."""
@@ -175,6 +183,9 @@ class WorkerRecord:
             "tiles_done": self.tiles_done,
             "energy_spent_j": self.energy_spent_j,
             "energy_measured_j": self.energy_measured_j,
+            "energy_committed_j": self.energy_committed_j,
+            "budget_j": self.budget_j,
+            "battery_start": self.battery_start,
             "avg_chunk_tiles": (
                 self.chunk_tiles_sent / self.attempts_sent if self.attempts_sent else None
             ),

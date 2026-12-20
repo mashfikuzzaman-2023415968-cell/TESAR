@@ -87,6 +87,13 @@ python scripts/chaos.py --events runs/latest/events.jsonl --stop slow-phone@3 --
     --random-kills 1 --window 5-15 --seed 7
 ```
 
+Energy (from Phase 8): every attempt's predicted energy is committed against the device's job
+budget (`energy.max_job_energy_pct` of its battery, fixed when first seen; no limit while
+charging); devices below `workers.min_battery_pct` (unless charging) or out of budget get no new
+tasks (`ENERGY` console line). `report.json` shows per device `energy_pred_j`, `energy_meas_j`
+(integrated from the battery current, when reported), `battery_start`/`battery_end` and
+`budget_j`. Emulated batteries: `--battery mock --mock-battery-pct 15 [--mock-charging]`.
+
 Coordinator flags: `--bind HOST`, `--port N`, `--advertise HOST`, `--net-log quiet|normal|verbose`,
 `--no-color`, `--log-level`, `--output-dir DIR`, `--exit-after-job`, `--wait-timeout-s S`. Results
 go to `runs/latest/` (`output.png`, `reference.png`, `report.json`, `events.jsonl`,
