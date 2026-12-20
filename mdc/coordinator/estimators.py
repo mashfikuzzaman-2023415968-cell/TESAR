@@ -2,8 +2,8 @@
 
 One :class:`Estimators` exists per coordinator run. The server and the
 dispatcher feed it (RTT samples, probes, transfers, outcomes), the scheduler
-and policies read it, and the report summarizes it. Phase 7 turns the
-reputation counters into scores and λ; Phase 8 adds the energy model.
+and policies read it, and the report summarizes it. Phase 7 added the Beta
+reputation and failure rate λ; Phase 8 adds the energy model.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from mdc.coordinator.reputation import Reputation
 
 @dataclass
 class Estimators:
-    """Network (Phase 6) and reputation (Phase 5 counters, Phase 7 scores) models."""
+    """Network (Phase 6) and reputation/λ (Phase 7) models."""
 
     netest: NetEstimator
     reputation: Reputation
@@ -25,4 +25,4 @@ class Estimators:
     @classmethod
     def from_config(cls, config: Config) -> Estimators:
         """Fresh models with the configured parameters."""
-        return cls(NetEstimator(config.netest), Reputation())
+        return cls(NetEstimator(config.netest), Reputation(config.reputation))
