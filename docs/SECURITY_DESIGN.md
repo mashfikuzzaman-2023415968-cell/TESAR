@@ -323,13 +323,74 @@ join code would make the phone unable to connect. `network.advertise_host` or `-
   (residual risk 1); when every remote worker is quarantined, the trusted local worker finishes
   the job (`no_remote_workers`).
 
+## Phase 11 controls (in place): the dashboard (S.9)
+
+The dashboard is a browser UI that can start jobs and, in lab mode, crash or corrupt workers, so
+it is an administrative surface. It is served by our own HTTP/1.1 and WebSocket code
+(`mdc/dashboard/`, R1), which keeps every parsing rule in view and testable.
+
+* **Bind and transport (S.9.1).** Default `127.0.0.1:8080`. A non-loopback dashboard needs
+  `security.tls` (config check) and refuses to start without the coordinator's `SSLContext`
+  (`DashboardRefused`); the session cookie then gets `Secure`.
+* **Login (S.9.2).** A 32-byte admin token is generated once into `state_dir/admin_token`
+  (mode 0600, the permissions are checked on every read). The coordinator banner prints the
+  file's path only, never the token; no log, event or response ever contains it. The login
+  compares with `hmac.compare_digest`. A per-address sliding-window limit is applied **before**
+  the token is checked, so a guess after the limit gets 429 even when it is right. A failed login
+  is the security event `dashboard_login_failed`.
+* **Sessions (S.9.3).** 32-byte random session id and a separate 32-byte CSRF token, TTL
+  `session_ttl_s`, at most 64 sessions (the oldest is dropped), logout ends the session. Cookie
+  `mdc_session`: `HttpOnly; SameSite=Strict; Path=/; Max-Age`, plus `Secure` on HTTPS.
+* **Cross-site requests (S.9.4).** Every state-changing request needs, in this order, a valid
+  session (401), a same-origin `Origin` (403 `bad_origin`, security event `origin_rejected`; a
+  `null` Origin is refused too) and the `X-MDC-CSRF` header equal to the session's token
+  (403 `bad_csrf`, `csrf_rejected`). Bodies must be `application/json` (415). The WebSocket
+  upgrade needs the session and the Origin as well.
+* **DNS rebinding (S.9.5).** Every request's `Host` must be the configured host, `localhost` or
+  `127.0.0.1` with the right port; anything else is 400 before routing (`host_rejected`).
+* **Headers (S.9.6).** CSP `default-src 'self'; script-src 'self'; style-src 'self'; img-src
+  'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`
+  (no `unsafe-inline`: the pages have no inline script or style), `nosniff`, `X-Frame-Options:
+  DENY`, `Referrer-Policy: same-origin`, `Cross-Origin-Opener-Policy: same-origin`, and
+  `Cache-Control: no-store` on `/api/*`.
+* **Files (S.9.7, S.9.8).** Static files are a fixed in-memory table loaded at start (no
+  filesystem path is ever built from a URL). Job images are only names from the server's list of
+  `data/images/*.png|jpg|jpeg` whose resolved parent is exactly that folder, at most 8192×8192
+  (size read with Pillow's pixel limit). Paths with `..`, `\`, NUL or encoded `/`, `\`, NUL are
+  400 before routing.
+* **Input (S.9.9, S.9.12).** The job body has exactly six keys with fixed types and ranges
+  (policy from the list, `0 ≤ alpha ≤ 1`, blur 1–64, two booleans); unknown keys are 400. The
+  HTTP parser bounds the head (`max_header_bytes`, 64 headers), the body (`max_body_bytes`, only
+  with a valid `Content-Length`: missing 411, too large 413), the whole request time
+  (`request_timeout_s`, slowloris → 408), refuses duplicate `Host`/`Content-Length`/`Cookie`/
+  `Origin` (request smuggling), `Transfer-Encoding` (501), other methods (405) and versions
+  (505), and closes after one request. The WebSocket reader needs masked client frames, RSV 0,
+  text only, no fragments, at most 64 KiB, control frames ≤ 125 bytes, valid UTF-8, and drops a
+  peer silent for 40 s. A fuzzer (`property/test_fuzz_http.py`) feeds random bytes to both: the
+  only outcomes are a refusal or a close. Rejections are `REFUSE` lines and `http_rejected`.
+* **Push limits (S.9.10).** At most `max_ws_clients` sockets (503). Each client has one queue of
+  at most 1000 messages (events and state); a slow client loses the newest extras (counted as
+  `dropped` and shown in every state message) and then gets the whole tile grid again. A client
+  that stops reading is dropped once a send has waited 40 s (the pong timeout); the pinger
+  aborts a silent socket even if a blocked send holds the write lock. The coordinator never
+  waits for a browser.
+* **Safe rendering (S.9.11).** `app.js` builds the DOM only with `createElement`,
+  `textContent`, `setAttribute` and `classList`; device names and event text never reach an HTML
+  parser. The forbidden-pattern scan fails the gate on `innerHTML`, `eval`, external URLs and
+  similar (two reviewed exemptions: the SVG namespace identifier).
+* **Demo controls (S.9.13).** `POST /api/workers/{id}/control` works only with
+  `security.lab_mode` and `dashboard.demo_controls` (403 otherwise), the id must match the id
+  pattern, and the trusted local worker is refused (403 `not_controllable`). The worker obeys
+  only with `--lab-mode --allow-demo-control` (Phase 3), so two independent switches are needed.
+* **Errors.** A handler exception is a generic 500 `{"error":"internal"}`; the traceback goes to
+  the log only.
+
 ## Controls still to come (spec S.12)
 
 | Phase | Controls | Tests |
 |---|---|---|
 | 2 | Kernels enforce `max_task_params` even when called directly; result schema validators | task-parameter and json-result validation tests |
 | 9 | Clamping of self-reported values in the policies; bounded queues | hostile-value tests in each module |
-| 11 | Dashboard: admin token login, sessions, CSRF, Origin/Host checks, CSP and headers, safe DOM rendering, hardened HTTP/WebSocket parser | `test_sec_dashboard.py`, `test_sec_http.py`, `property/test_fuzz_http.py` |
 | 12 | Worker package without secrets, QR enrollment, published zip hash, `--diag` never prints secrets | packaging tests |
 | 14 | Final review against the threat model; `SECURITY.md`; soak test | full gate ×3, soak |
 

@@ -301,3 +301,95 @@ started with `--lab-mode --malicious-prob 1.0`):
 2026-12-20 22:39:24.702  NET  coord         ·  liar-phone@127.0.0.1   REPAIR        quarantine tasks=9
 ```
 A matching check prints `VERIFY match producer=bad-phone tasks=8`. The wire protocol is unchanged.
+
+## 6. Dashboard HTTP and WebSocket API (Phase 11)
+
+The dashboard is a separate listener on the coordinator's event loop (default
+`127.0.0.1:8080`, `dashboard.*`), served by our own HTTP/1.1 and RFC 6455 code in
+`mdc/dashboard/` (R1). One request per connection (`Connection: close`); no chunked bodies.
+Security rules are in `docs/SECURITY_DESIGN.md` (Phase 11); error bodies are always
+`{"error": "<code>"}` and never carry a traceback.
+
+### Routes
+
+| Method, path | Auth | Answer |
+|---|---|---|
+| `GET /` | — | 302 to `/dashboard` |
+| `GET /login` | — | login page (`?failed=1` shows the error line) |
+| `POST /login` | Origin | form `token=…` → 303 `/dashboard` + cookie, or 303 `/login?failed=1`; JSON `{"token"}` → `{"ok":true}` or 401; 429 over the rate limit |
+| `POST /logout` | session, Origin, CSRF | 303 `/login`, session ended, cookie cleared |
+| `GET /dashboard` | session (else 302 `/login`) | the app page |
+| `GET /static/{name}` | — | a file from the fixed table, else 404 |
+| `GET /healthz` | — | `{"ok":true}` |
+| `GET /api/state` | session | full state (below) plus `csrf` |
+| `GET /api/images` | session | `[{"name","width","height"}]` from `data/images` |
+| `POST /api/job/start` | session, Origin, CSRF | body below → `{"ok":true}`; 409 `job_running`; 400 on any bad field |
+| `POST /api/workers/{id}/control` | session, Origin, CSRF | `{"action", "value"?}` → `{"ok":true}`; 403 unless lab mode and demo controls; 403 `not_controllable` for the trusted worker; 404 if not connected |
+| `GET /api/output.png`, `/api/input.png`, `/api/report` | session | latest output, current/last input, latest `report.json`; 404 before the first job |
+| `GET /ws` | session, Origin | 101 and the push stream; 401/403 otherwise; 503 over `max_ws_clients` |
+
+Every POST except the login form needs `Content-Type: application/json` (415) and a valid
+`Content-Length` (411 if missing, 413 if over `max_body_bytes`). The CSRF token comes from
+`/api/state` or the WebSocket snapshot and goes in the `X-MDC-CSRF` header.
+
+Job body (exactly these keys): `policy` (one of `local`, `round_robin`, `fastest`,
+`most_reliable`, `tesar`), `alpha` (0–1), `image` (a name from `/api/images`),
+`blur_iterations` (1–64), `verification` and `adaptive` (booleans). Control actions: `crash`,
+`leave` (no value), `set_malicious` and `set_drop` (0–1), `set_slowdown` (1 to the worker's
+maximum); they become a `CONTROL` frame (section 3) that a worker obeys only with
+`--lab-mode --allow-demo-control`.
+
+### State
+
+```
+{"coordinator": {"name","address","fingerprint_short","version","lab_mode","demo_controls"},
+ "job": {"status": "idle|running|finished|failed","job_id","policy","alpha","image","elapsed_s",
+         "tiles_total","tiles_done","tiles_verified","output_correct","differing_pixels",
+         "makespan_s","speedup","repaired_tasks"},
+ "grid": {"rows","cols","base_tile","width","height"},
+ "tiles": [[code, colour, verified, attempts], ...],
+ "workers": [{"id","name","device_class","platform","state","trusted","color","rep","lambda",
+              "rtt_ms","bw_kbps","battery": {"pct","charging"},"slots","inflight","tasks_ok",
+              "failed","wrong","energy_pred_j","energy_meas_j","avg_chunk","strikes"}, ...],
+ "metrics": {"speedup_est","attempts","verifications","mismatches","replicas","quarantined",
+             "energy_pred_j","energy_meas_j"},
+ "events": [the last 50 events]}
+```
+
+Tile codes: `p` pending, `r` running, `d` done, `y` verifying, `v` verified, `w` wrong (shown for
+1 s after the verifier repaired the tile), `i` invalidated. `colour` is the producing worker's
+colour index (−1: none); the trusted worker is drawn slate whatever its index.
+
+### WebSocket push
+
+The server only sends text frames with one JSON object; client text messages are ignored. The
+first message is `{"kind":"snapshot","data": <state + csrf>}`, then in queue order:
+
+- `{"kind":"event","data": <event as in events.jsonl>}` for every new event;
+- every `push_interval_s`: `{"kind":"state","data": {"job","workers","metrics","tiles_changed":
+  [[index, code, colour, verified, attempts], ...],"dropped": N}}`, plus `grid` and `tiles`
+  when a new job started or after this client lost messages.
+
+Each client's queue holds at most 1000 messages; extras are dropped and counted in `dropped`.
+The server pings every 20 s and closes a peer silent for 40 s (code 1001); a peer that does not
+read for 40 s is dropped too.
+
+### Console lines
+
+Each request gives an `HTTP` line (2xx/3xx at verbose, 4xx/5xx at normal; the path comes last
+so the 160-character cap only cuts the path), sockets give `WS_OPEN` and `WS_CLOSE` (1006 when
+the peer vanished without a close frame), parser refusals give `REFUSE`, and each demo control
+gives a `CONTROL` line toward the worker. From a real run (coordinator CLI with
+`--net-log verbose`, `hetero_faulty6` with `--allow-demo-control`):
+```
+2026-12-21 00:16:54.428  NET  coord         ·  127.0.0.1:8080         LISTEN        dashboard tls=off
+2026-12-21 00:17:00.909  NET  coord         ←  127.0.0.1:39612        HTTP          method=POST status=303 bytes=0 ms=0.5 path=/login
+2026-12-21 00:17:00.928  NET  coord         ←  127.0.0.1:39652        HTTP          method=GET status=101 bytes=0 ms=0.2 path=/ws
+2026-12-21 00:17:00.929  NET  coord         ↔  127.0.0.1:39652        WS_OPEN       session=_dMdb-xa
+2026-12-21 00:17:00.935  NET  coord         ←  127.0.0.1:39654        HTTP          method=POST status=200 bytes=11 ms=5.1 path=/api/job/start
+2026-12-21 00:17:00.944  NET  coord         ←  127.0.0.1:39656        HTTP          method=POST status=409 bytes=23 ms=0.5 path=/api/job/start
+2026-12-21 00:17:04.106  NET  coord         →  fast-phone@127.0.0.1   CONTROL       demo control action=crash value=-
+2026-12-21 00:17:21.564  NET  coord         ↔  127.0.0.1:39652        WS_CLOSE      code=1006 duration_s=20.6 sent=770 dropped=0
+```
+`WS_OPEN` shows only the first 8 characters of the session id. The coordinator wire protocol is
+unchanged.
