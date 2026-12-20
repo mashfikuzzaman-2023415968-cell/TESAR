@@ -129,18 +129,18 @@ def test_make_policy() -> None:
 
 @pytest.mark.parametrize("name", ["tesar", "fastest", "most_reliable"])
 def test_policies_not_built_yet_are_refused(name: str) -> None:
-    """The default config says ``tesar``: it loads, but no policy is substituted.
+    """Every policy the config accepts is now built, and none is substituted.
 
-    ``fastest`` exists since Phase 6 (case kept, spec G.2 step 16): it must now be built,
-    never refused.
+    ``fastest`` exists since Phase 6, ``tesar`` and ``most_reliable`` since Phase 9
+    (cases kept, spec G.2 step 16, DECISIONS.md Phase 9): each must be built under its
+    own name, never refused. A name the registry does not know is still refused.
     """
     cfg = load_config(overrides=[f"scheduler.policy={name}"])
-    if name == "fastest":
-        assert make_policy(cfg).name == "fastest"
-        return
+    assert make_policy(cfg).name == name
+    cfg.scheduler.policy = "no_such_policy"
     with pytest.raises(UnknownPolicyError, match="local") as info:
         make_policy(cfg)
-    assert "round_robin" in str(info.value) and name in str(info.value)
+    assert "round_robin" in str(info.value) and "no_such_policy" in str(info.value)
 
 
 # -------------------------------------------------------------- registry

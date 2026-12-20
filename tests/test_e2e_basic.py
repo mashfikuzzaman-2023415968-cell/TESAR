@@ -225,14 +225,36 @@ def _run_cli(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
 def test_coordinator_cli_refuses_the_default_policy_until_it_exists(
     tmp_path: Path, tmp_state_dir: Path
 ) -> None:
-    """The default config (policy ``tesar``) loads, but the coordinator exits 2."""
+    """The default config (policy ``tesar``) loads and runs a job to completion.
+
+    Until Phase 9 the coordinator refused it (exit 2, "'tesar' is not available
+    yet"); the case is kept and now asserts the built policy (spec G.2 step 16,
+    DECISIONS.md Phase 9): the local worker alone runs a small job, exit 0.
+    """
+    out = tmp_path / "o"
     proc = _run_cli(
         tmp_path,
-        *_coordinator_cmd(tmp_state_dir, "--output-dir", str(tmp_path / "o"), "--port", "0"),
+        *_coordinator_cmd(
+            tmp_state_dir,
+            "--run-job",
+            "--exit-after-job",
+            "--wait-workers",
+            "0",
+            "--output-dir",
+            str(out),
+            "--bind",
+            "127.0.0.1",
+            "--port",
+            "0",
+            *[a for j in JOB for a in ("--set", j)],
+        ),
     )
-    assert proc.returncode == 2, proc.stdout
-    assert "'tesar' is not available yet" in proc.stdout
-    assert "local" in proc.stdout and "round_robin" in proc.stdout
+    assert proc.returncode == 0, proc.stdout
+    assert "not available yet" not in proc.stdout
+    assert "Policy:                  tesar (alpha=0.5)" in proc.stdout
+    assert "output correct" in proc.stdout
+    report = json.loads((out / "report.json").read_text())
+    assert report["policy"] == "tesar" and report["output_correct"] is True
 
 
 def test_coordinator_cli_insecure_combination(tmp_path: Path) -> None:

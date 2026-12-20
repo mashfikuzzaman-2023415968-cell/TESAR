@@ -215,7 +215,8 @@ async def test_task_lines_with_integrity_failure_and_late_result(
         shown_id(retry.header["attempt_id"]),
     }
     assert {"tiles", "bytes", "timeout"} <= set(assigns[0].fields)
-    assert "purpose" not in assigns[0].fields  # shown only when not primary
+    # Phase 9: TASK_ASSIGN always shows purpose=primary|replica (was: only when not primary)
+    assert assigns[0].fields["purpose"] == "primary"
     assert find(lines, "INTEGRITY_FAIL", attempt=shown_id(assign.header["attempt_id"]))
     bad = find(lines, "TASK_RESULT", attempt=shown_id(assign.header["attempt_id"]))[0]
     assert bad.fields["status"] == "error" and bad.fields["error"] == "integrity"
