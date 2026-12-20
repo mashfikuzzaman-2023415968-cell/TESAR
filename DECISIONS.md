@@ -235,3 +235,45 @@ exists since this phase); the `tesar` and `most_reliable` cases still assert ref
 (`queue + rtt + wire_bytes / bw + compute`) and the estimates recorded in `attempt_sent`, which
 replace the flat 0.5 s allowance. Names kept as the skip guard requires; neither assertion is
 weaker than before.
+
+**2026-12-20 — Phase 7 — λ is the Poisson inversion −ln(1 − p)/T.** Per finished attempt two
+EWMAs (`failure_rate_ewma_alpha`) track `p` (did it fail) and `T` (its predicted duration);
+`λ = −ln(1 − p)/T` with `p ≤ 0.999`, `T ≥ 50 ms`, `λ ≥ 1e-6`, and the configured default until
+3 attempts. This is the rate that makes `R = rep·e^(−λT)` reproduce the observed failure
+fraction. A naive `failures / busy_time` would make λ "failures per attempt" for sub-second
+tasks, so `e^(−λT)` would barely depend on `T`. Also recorded in `docs/TESAR_ALIGNMENT.md`.
+
+**2026-12-20 — Phase 7 — The predicted duration, not the measured one, is T.** A timed-out or
+lost attempt has no meaningful measured duration, and R is evaluated on predicted times, so
+using predictions keeps λ consistent with how it is applied.
+
+**2026-12-20 — Phase 7 — The battery floor is applied in the scheduler.** `battery_eligible`
+(unknown level eligible, charging bypasses `workers.min_battery_pct`) removes a worker from the
+eligible list, which is what "R = 0 (ineligible)" means for a greedy policy; `predicted_R` is
+also 0 there. The trusted local worker is exempt. Phase 8 adds the energy budget on top.
+
+**2026-12-20 — Phase 7 — The REPUTATION warning re-arms after recovery.** The spec asks for one
+warning per worker when rep crosses 0.3 downward; a worker that recovers above 0.3 and drops
+again gets a second warning, because that is a new crossing. A `reputation_low` event
+(`worker_id`, `rep`, `lambda`) goes with the line, so the crossing is in `events.jsonl` too
+(Section 11.1 lists the minimum set of event types).
+
+**2026-12-20 — Phase 7 — The REPUTATION values are line text.** NetLog field names are ASCII
+(`[a-z][a-z0-9_]*`), so `rep=0.28 λ=0.04/s` is the line's text exactly as the spec writes it.
+On a console that cannot encode `λ`, NetLog prints `lambda` (like `×` → `x`).
+
+**2026-12-20 — Phase 7 — `build_report` takes the `Estimators` bundle.** Instead of one
+parameter per model (network, reputation, then energy), the report builder receives the bundle;
+Phase 8 adds energy fields without changing its signature. `snapshot.json` records each worker's
+`rep` and `lambda`, which the offline MILP (Phase 9) needs.
+
+**2026-12-20 — Phase 7 — `WorkerView` gains `rep`.** Policies see each worker's measured
+reputation next to λ (already there since Phase 6), so the Phase 9 policies need no new
+plumbing.
+
+**2026-12-20 — Phase 7 — Two earlier tests updated in place.** `test_reputation_stub` (Phase 5)
+compared the whole snapshot dict; it now checks the same counters plus `rep == 0.5` for a new
+worker, since the snapshot gained rep, λ, s, f and attempts. `test_refusing_worker_backs_off`
+(Phase 5, e2e) sets `workers.min_battery_pct=0` on the coordinator: with the new floor the
+scheduler never sends to its 5 % worker, so the worker's own floor would never be exercised.
+Names kept as the skip guard requires; no assertion was weakened.

@@ -41,9 +41,9 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
 | `policies/` | Pure decision functions (`local`, `round_robin`, `fastest` now; `most_reliable`, `tesar` Phase 9) |
 | `netestimator.py` | Per-worker RTT (EWMA + minimum) and bandwidth (probe + passive samples), per-kind compression ratios |
 | `chunking.py` | Adaptive chunk size per worker: time target, loss tolerance under λ, min/max, row boundary |
-| `estimators.py` | One bundle of models (network, reputation counters) shared by server, dispatcher, scheduler, detector and report |
+| `estimators.py` | One bundle of models (network, reputation) shared by server, dispatcher, scheduler, detector and report |
 | `dispatcher.py` | Attempts: send, result checks (ownership, late rules, integrity, schema, staleness), accept, requeue, cancel, timeouts, error backoff |
-| `reputation.py` | Per-device success/failure counters by kind (Phase 7 adds the score and λ) |
+| `reputation.py` | Beta reputation per `worker_id` (decay, per-kind failure weights), failure rate λ = −ln(1−p)/T, task reliability R = rep·e^(−λ·t), battery eligibility |
 | `job.py`, `job_builder.py` | Task DAG and its construction (Phase 2) |
 | `assembler.py` | Reference in a background thread (cached in `runs/.cache/`), stage 3, comparison |
 | `metrics.py` | `report.json` |
@@ -95,6 +95,7 @@ line (spec Section 10 and 6.5). This is the single place where the mapping is ke
 | `task_fallback_local` | `FALLBACK` | coord | 5 |
 | `worker_cooldown` | — (the `TASK_RESULT status=error` line before it) | coord | 5 |
 | `probe_done` | `PROBE`, `PROBE_ACK` (with the measured bandwidth), `STATE PROBING→ACTIVE` | both | 6 |
+| `reputation_low` | `REPUTATION rep=… λ=…/s` (warning, once per downward crossing of 0.3) | coord | 7 |
 | `verify_started`, `verify_result`, `worker_quarantined` | `VERIFY`, `STRIKE`, `REPAIR` | coord | 10 |
 | `dashboard_started` | `HTTP`, `WS_OPEN`, `WS_CLOSE` | coord | 11 |
 

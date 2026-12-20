@@ -221,3 +221,36 @@ Manual check (Phase 6): `python -m mdc.coordinator --headless --run-job --wait-w
 configs/cluster_profiles/hetero5.yaml`; watch the `PROBE_ACK bw=` values (the shaped
 `slow-phone` and `mid-phone` lowest) and compare `n_tiles` per worker in `events.jsonl` and
 `avg_rtt_ms`/`bw_kbps` in `report.json`.
+
+## Phase 7 — Reputation and reliability model
+
+- `tests/test_reputation.py` — a new worker has rep 0.5 (priors 1/1) and the default λ;
+  successes raise rep; one `wrong_result` lowers it more than three times as much as a timeout;
+  decay makes old failures matter less; counts by type and unknown kinds refused; λ stays at the
+  default until 3 attempts, increases with failures and matches the Poisson inversion
+  (`e^(−λT) = 1 − p`); R decreases with predicted time; trusted → 0.9999, ineligible → 0;
+  battery eligibility (unknown level eligible, charging bypasses the floor); hostile predicted
+  times (NaN, ±∞, negative) harmless; config weights used; the 0.3 crossing is reported once and
+  re-armed after recovery. Property tests (hypothesis): rep always in (0, 1), a success never
+  lowers it and a failure never raises it, λ > 0 and R in [0, 1].
+- Same file, wired into the system: success and lost attempts feed one λ sample each; a late
+  result after a timeout adds a success but no second sample; the `REPUTATION` warning and the
+  `reputation_low` event appear exactly once; the line falls back to `lambda=` on an ASCII
+  console; `attempt_sent.predicted_R` = rep·e^(−λ·predicted_s), 0.9999 for the local worker, 0
+  below the battery floor; the scheduler skips low-battery workers unless charging or trusted;
+  scheduler views carry each worker's measured rep and λ; `report.json` has `rep_final` and
+  `lambda_final`.
+- Updated in place: `test_failure_detection.py::test_reputation_stub` (the snapshot now also has
+  rep, λ, s, f and attempts; the counter assertions are unchanged) and
+  `test_e2e_failures.py::test_refusing_worker_backs_off` (coordinator floor 0, so the worker's
+  own battery floor does the refusing).
+
+Phase check P7 (gate step 17) runs the `hetero_faulty6` profile's exact worker flags with
+`round_robin` and single-tile chunks on the 1024×1024 image through the real CLI: output correct,
+every `attempt_sent` has `predicted_R`, every worker has `rep_final`/`lambda_final`, and the
+dropper ends at least 0.1 below the stable workers.
+
+Manual check (Phase 7): `python -m mdc.coordinator --headless --run-job --wait-workers 6 --set
+scheduler.policy=round_robin --set chunking.adaptive=false --set chunking.fixed_chunk_tiles=1`,
+then `python scripts/local_cluster.py configs/cluster_profiles/hetero_faulty6.yaml`; compare
+`rep_final` and `lambda_final` per worker in `runs/latest/report.json`.

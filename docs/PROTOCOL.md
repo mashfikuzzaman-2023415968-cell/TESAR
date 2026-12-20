@@ -257,3 +257,10 @@ Phase 6 adds the probe after WELCOME and the estimates in each `HEARTBEAT`:
 2026-12-19 14:03:22.612  NET  coord         ↔  phone-a@192.168.0.23   STATE         PROBING→ACTIVE reason=probe_done
 2026-12-19 14:03:52.430  NET  coord         ·  phone-a@192.168.0.23   HEARTBEAT     pings=6 pongs=6 rtt=9/12/18ms est=12ms bw=1.2MB/s state=ACTIVE
 ```
+
+Phase 7 adds one warning when a worker's reputation crosses 0.3 downward (printed again only
+after it has recovered above 0.3 and drops again); on a console that cannot print `λ` it reads
+`lambda=`:
+```
+2026-12-19 14:05:10.204  NET  coord         ·  phone-b@192.168.0.31   REPUTATION    rep=0.28 λ=0.04/s
+```

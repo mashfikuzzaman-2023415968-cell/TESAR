@@ -65,7 +65,8 @@ python -m mdc.cli reference --check-hash       # MATCH on every correct platform
 ```
 
 Running a job (from Phase 4; the TESAR policy itself arrives in Phase 9, so choose `fastest`
-(Phase 6: network estimates and adaptive chunking), `round_robin` or `local`):
+(Phase 6: network estimates and adaptive chunking), `round_robin` or `local`). From Phase 7
+`report.json` shows each device's reputation (`rep_final`) and failure rate (`lambda_final`):
 
 ```bash
 python -m mdc.cli enroll --name w1 --out w1.join

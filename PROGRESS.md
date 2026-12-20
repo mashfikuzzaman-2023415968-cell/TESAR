@@ -12,7 +12,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 4 | Taeen | `phase-04-coordinator-core` | done |
 | 5 | Taeen | `phase-05-failure-recovery` | done |
 | 6 | Taeen | `phase-06-netest-chunking` | done |
-| 7 | Taeen | `phase-07-reputation` | — |
+| 7 | Taeen | `phase-07-reputation` | done |
 | 8 | Sara | `phase-08-energy` | — |
 | 9 | Sara | `phase-09-tesar-policies` | — |
 | 10 | Sara | `phase-10-verification` | — |
@@ -465,7 +465,7 @@ differing per worker.
   probe ACKs, not to PONGs (so liveness is never affected), so `--net-delay-ms` shows up in
   bandwidth, not ping RTT.
 - λ is the same default for every worker until Phase 7, so the loss term of chunking does not
-  yet distinguish flaky devices.
+  yet distinguish flaky devices. (Resolved in Phase 7.)
 
 <!-- gate:phase-6 -->
 #### Gate run — Phase 6
@@ -495,3 +495,119 @@ differing per worker.
 - Coverage: 95.1%
 - Test functions: 772 (+32 this phase); test cases run: 1574
 <!-- /gate:phase-6 -->
+
+---
+
+## Phase 7 — Reputation and reliability model
+
+**Owner:** Taeen · **Branch:** `phase-07-reputation`
+
+### Built
+- `reputation.py`: Beta reputation per `worker_id` (priors 1/1, decay 0.98 per event, failure
+  weights timeout 1 / disconnect 1 / error 1 / wrong_result 5, `rep = s/(s+f)`); failure rate
+  `λ = −ln(1 − p)/T` from EWMAs of the failure indicator and the predicted duration (clamped,
+  default until 3 attempts); `R = rep·e^(−λ·predicted_s)` (0.9999 trusted, 0 ineligible);
+  `battery_eligible`; snapshot with rep, λ, s, f, counts by type and attempts.
+- Hooks: every accepted result is a success and one λ sample; timeouts, lost attempts and error
+  results are failures and one λ sample each; a late result accepted after its timeout is a
+  success but no second sample. Records are keyed by `worker_id`, so reputation survives
+  reconnects. `wrong_result` is ready for verification (Phase 10).
+- `REPUTATION rep=… λ=…/s` warning (and a `reputation_low` event) once when rep crosses 0.3
+  downward; re-armed after recovery.
+- `attempt_sent.predicted_R`; the scheduler's worker views carry the measured `rep` and λ (so
+  adaptive chunking now shrinks chunks for flaky devices); the scheduler skips workers below
+  `workers.min_battery_pct` unless charging or trusted.
+- `report.json` per worker `rep_final`, `lambda_final`; `snapshot.json` per worker `rep`,
+  `lambda`; `build_report` takes the `Estimators` bundle. `docs/TESAR_ALIGNMENT.md` created
+  (reliability model and the λ decision; the rest is filled in Phase 9). Phase check P7.
+
+### Tested
+See `docs/TESTING.md` (Phase 7). Manual run on one laptop: the coordinator CLI with
+`round_robin`, `chunking.adaptive=false`, `chunking.fixed_chunk_tiles=1` on the default
+2048×2048 image and `local_cluster.py configs/cluster_profiles/hetero_faulty6.yaml`: output
+correct (4 timeouts, 1 lost attempt recovered); `rep_final`: dropper-phone 0.42 (λ 13/s),
+flaky-phone 0.88 (λ 7.7/s, ended DEAD), all stable workers 0.98–0.99 (λ at the 1e-6 floor).
+No worker crossed 0.3 in that run, so the `REPUTATION` line is shown by the tests.
+
+### Known issues
+- λ is per second of *predicted* work; with very short predicted tasks (below the 50 ms floor)
+  a device that fails often gets a large λ (e.g. 13/s above). That is intended: R for any
+  realistic task length is then low.
+- No policy uses `rep`/R for decisions yet; `round_robin` and `fastest` ignore it by design.
+  The TESAR and most-reliable policies (Phase 9) are the consumers.
+- With a short job the crasher (`--crash-after-s 15`) may finish before it crashes; the
+  reputation then correctly stays high.
+
+## State of the system (handover to Phase 8)
+
+**What runs end to end.** A TLS-pinned, HMAC-authenticated coordinator distributes a two-stage
+image pipeline (blur, then Sobel, then row statistics) over enrolled workers on one LAN, verifies
+the output against a local reference, and recovers from crashes, freezes, drops and slow links
+(SUSPECT/DEAD, timeouts, retries, late results, local fallback). Each worker is probed for
+bandwidth at join; RTT/bandwidth/compression estimates drive predictions and adaptive chunk sizes;
+every device has a Beta reputation and failure rate λ, and every attempt records `predicted_R`.
+
+**Commands that demonstrate it.**
+```bash
+python scripts/phase_gate.py --phase 7                       # the full gate
+python -m mdc.coordinator --headless --run-job --wait-workers 6 --set scheduler.policy=fastest
+python scripts/local_cluster.py configs/cluster_profiles/hetero_faulty6.yaml
+python scripts/chaos.py --events runs/latest/events.jsonl --kill crasher-phone@5
+```
+Results: `runs/latest/report.json` (per worker `tasks_ok`, `failed`, `avg_rtt_ms`, `bw_kbps`,
+`rep_final`, `lambda_final`), `events.jsonl`, `snapshot.json`, `coordinator-net.log`.
+
+**Gate.** See the Phase 7 gate table below (all 17 steps; P0–P7 phase checks).
+
+**Config keys Phase 8+ will use.** `energy.*` (defined, unused so far), `workers.min_battery_pct`
+(already enforced by the scheduler), `scheduler.alpha`/`kappa`/policy names `tesar` and
+`most_reliable` (refused until Phase 9), `verification.*` (Phase 10), `dashboard.*` (Phase 11).
+
+**Extension points.**
+- `mdc/coordinator/estimators.py` — `Estimators(netest, reputation)`; add `energy` here and
+  build it in `Estimators.from_config`. Server, dispatcher, scheduler, detector and report
+  already share the one instance from `Coordinator`.
+- Policy interface — `mdc/coordinator/policies/base.py`: `Policy.assign(ctx) -> list[Assignment]`,
+  pure logic; `SchedulingContext` (ready tasks, `WorkerView`s with speed, rtt, bw, battery, `rep`,
+  `failure_rate_per_s`, queue load; `predict_s`, `transfer_s`, `wire_bytes`); register new
+  policies in `policies/__init__.py` `POLICIES`. `chunking.choose_chunk_tiles` sizes chunks.
+- Reliability — `Reputation.reliability(worker_id, predicted_s, trusted, eligible)` gives R;
+  `record_failure(worker_id, "wrong_result")` is the verification hook.
+- Report — `mdc/coordinator/metrics.py` `build_report(..., estimators)`: add a model's fields
+  under `if estimators is not None`; never fill a field before its phase.
+- Events and console — `EventLogger.emit(type, **fields)` (`events.jsonl`); `NetLog.local/sent/
+  received/conn` with the fixed event list in `mdc/common/netlog.py` (`ENERGY`, `REPLICA`,
+  `VERIFY`, `STRIKE`, `REPAIR` are already reserved).
+- `attempt_sent` still lacks `predicted_energy_j` (Phase 8) and `cost` (Phase 9).
+
+**Known issues.** As listed under Phases 5–7: app-level shaping only slows the worker's sends;
+shaped workers' ping RTT stays near loopback; reputation is not yet used for decisions.
+
+<!-- gate:phase-7 -->
+#### Gate run — Phase 7
+
+**PHASE 7 GATE: PASS** — 2026-12-20T02:59:20+00:00 — branch `phase-07-reputation` — Python 3.12.15
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 6.9s | Python 3.12.15; tools ok; branch phase-07-reputation |
+| 2 compile | PASS | 0.3s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.2s | formatted |
+| 4 lint | PASS | 0.2s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 1.0s | mypy clean |
+| 6 sast | PASS | 7.5s | no medium/high findings |
+| 7 forbidden | PASS | 2.7s | clean; 1 reviewed exemption(s) |
+| 8 isolation | PASS | 0.7s | worker side = stdlib + numpy |
+| 9 requirements | PASS | 3.2s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 3.1s | no known vulnerabilities |
+| 11 unit+prop+integ | PASS | 521.1s | coverage 95.2% (threshold 80%) |
+| 12 security | PASS | 101.9s | security suite green |
+| 13 e2e | PASS | 126.0s | e2e green x1 |
+| 14 perf/soak | SKIP | 0.0s | perf from Phase 9, soak at Phase 14 |
+| 15 critical-cov | PASS | 0.1s | auth.py 100%, credentials.py 100%, protocol.py 100%, ratelimit.py 100%, tls.py 100%, validation.py 100%, enrollment.py 100% |
+| 16 skip-guard | PASS | 1.0s | 1602 test cases, 0 skipped (all known); 797 test functions, +25 this phase (min 16) |
+| 17 phase-checks | PASS | 49.2s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH / P3: worker --diag ok, no secret in output / P4: 512x512 round_robin, 2 workers: output_correct, 20 attempts ok; coordinator + worker NET lines present / P5: kill (chaos.py) + drop workers: output_correct, 72 tasks done once each, 2 lost / 28 timed out recovered / P6: hetero5 + fastest: output_correct, 6 probed, 16 attempts with estimates, tile chunk sizes [8] / P7: hetero_faulty6 + round_robin x1 tile: output_correct, rep_final fast=0.99 slow=0.98 flaky=0.95 dropper=0.62 crasher=0.99 laptop=0.99 |
+
+- Coverage: 95.2%
+- Test functions: 797 (+25 this phase); test cases run: 1602
+<!-- /gate:phase-7 -->
