@@ -122,6 +122,9 @@ class WorkerRecord:
     battery_start: float | None = None
     battery_low_announced: bool = False  # worker_ineligible_battery sent (re-armed on recovery)
     budget_announced: bool = False  # energy_budget_exhausted sent (once per job)
+    # Phase 10 (spec 7.1 allows it): results confirmed by the trusted worker, lifetime.
+    # Feeds the collusion rule (S.8 item 5).
+    trusted_verified: int = 0
 
     def ms_per_unit(self, kind: str) -> float:
         """Measured ms per work unit for ``kind``, else the benchmark value."""
@@ -180,6 +183,7 @@ class WorkerRecord:
             "wrong": self.wrong,
             "strikes": self.strikes,
             "verified_ok": self.verified_ok,
+            "trusted_verified": self.trusted_verified,
             "tiles_done": self.tiles_done,
             "energy_spent_j": self.energy_spent_j,
             "energy_measured_j": self.energy_measured_j,

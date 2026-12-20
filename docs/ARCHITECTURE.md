@@ -44,6 +44,7 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
 | `estimators.py` | One bundle of models (network, reputation, energy) shared by server, dispatcher, scheduler, detector and report |
 | `energy.py` | Energy model `E = p_compute·compute + p_tx·transfer` per device class, job budgets (`capacity·pct·max_job_energy_pct`, fixed at first sight; none while charging or for an unknown level), the per-attempt ledger (commit on send, settle once: measured if answered, prediction if failed) and measured energy from PONG battery current |
 | `dispatcher.py` | Attempts: send, result checks (ownership, late rules, integrity, schema, staleness), accept, requeue, cancel, timeouts, error backoff |
+| `verifier.py` | Result verification (Phase 10): probation and random spot checks, dispatch to the trusted local worker (or the best non-claimant), judging by hash, trusted tiebreak, collusion rule, strikes, quarantine, retroactive repair and taint propagation; the job waits for outstanding checks |
 | `reputation.py` | Beta reputation per `worker_id` (decay, per-kind failure weights), failure rate λ = −ln(1−p)/T, task reliability R = rep·e^(−λ·t), battery eligibility |
 | `job.py`, `job_builder.py` | Task DAG and its construction (Phase 2) |
 | `assembler.py` | Reference in a background thread (cached in `runs/.cache/`), stage 3, comparison |
@@ -65,7 +66,11 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
    background task (a slow link never blocks scheduling).
 4. Each `TASK_RESULT` passes the ownership, lateness, integrity, schema and staleness checks
    before it is stored; accepted results refine the worker's speed EWMA and wake the scheduler.
-5. When every stage-2 task is done, stage 3 runs in a thread, `output.png` is compared with the
+5. Each accepted result of an untrusted worker may be checked (Phase 10, `verifier.py`):
+   probation for new workers, then a sample; the check runs on the trusted local worker before
+   any policy work, a wrong result is replaced and its dependents recomputed, and two strikes
+   quarantine the worker. When every stage-2 task is done **and no check is outstanding**,
+   stage 3 runs in a thread, `output.png` is compared with the
    reference and `report.json` is written (`output_correct`, `differing_pixels`).
 6. A disconnect marks the worker DEAD (LEFT after `BYE`) and requeues its in-flight attempts.
    So does silence: SUSPECT after `suspect_after_s`, DEAD (connection closed) after
@@ -101,7 +106,12 @@ line (spec Section 10 and 6.5). This is the single place where the mapping is ke
 | `reputation_low` | `REPUTATION rep=… λ=…/s` (warning, once per downward crossing of 0.3) | coord | 7 |
 | `worker_ineligible_battery` | `ENERGY battery below floor; no new tasks pct=… floor=…` (warning, once per job; again after recovery) | coord | 8 |
 | `energy_budget_exhausted` | `ENERGY job energy budget exhausted; no new tasks spent=…J budget=…J` (warning, once per job) | coord | 8 |
-| `verify_started`, `verify_result`, `worker_quarantined` | `VERIFY`, `STRIKE`, `REPAIR` | coord | 10 |
+| `verify_started` | `VERIFY started reason=probation\|random\|replica\|tiebreak producer=… tasks=N` (the check's own `TASK_ASSIGN purpose=verify\|tiebreak` precedes it) | coord | 10 |
+| `verify_result` | `VERIFY match` / `VERIFY mismatch` (warning) | coord | 10 |
+| `worker_strike` | `STRIKE <cause> strikes=N` (warning) | coord | 4/10 |
+| `worker_quarantined` | `STATE …→QUARANTINED reason=strikes` (warning) | coord | 10 |
+| `task_invalidated` | `REPAIR repaired\|quarantine tasks=N` (one line per repair) | coord | 10 |
+| `verification_skipped` | `VERIFY skipped: nobody can check` (warning) | coord | 10 |
 | `dashboard_started` | `HTTP`, `WS_OPEN`, `WS_CLOSE` | coord | 11 |
 
 ## Shutdown

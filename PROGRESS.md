@@ -15,7 +15,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 7 | Taeen | `phase-07-reputation` | done |
 | 8 | Sara | `phase-08-energy` | done |
 | 9 | Sara | `phase-09-tesar-policies` | done |
-| 10 | Sara | `phase-10-verification` | — |
+| 10 | Sara | `phase-10-verification` | done |
 | 11 | Sara | `phase-11-dashboard` | — |
 | 12 | Sara | `phase-12-deployment` | — |
 | 13 | Sara | `phase-13-experiments` | — |
@@ -779,3 +779,84 @@ runs 3.11 (pulp 3). Manual check on one laptop, real CLI, fresh state dir per ru
 - Coverage: 95.4%
 - Test functions: 871 (+37 this phase); test cases run: 1693
 <!-- /gate:phase-9 -->
+
+## Phase 10 — Result verification and malicious worker detection
+
+**Owner:** Sara · **Branch:** `phase-10-verification`
+
+### Built
+- `mdc/coordinator/verifier.py` (mypy strict, 99 % line coverage): keeps transport integrity
+  (Phase 1 sha256) apart from computational correctness (re-execution). Probation checks on each
+  worker's first `probation_tasks` accepted results, then `p = min(1, base_prob + (1 − rep)·
+  low_rep_boost)` from a seeded RNG; trusted results are never checked. Checks run on the trusted
+  local worker (they wait while it is busy), otherwise on the highest-rep non-claimant; an
+  untrusted disagreement goes to a trusted tiebreak; an untrusted agreement counts only under the
+  collusion rule (one side trusted, or rep ≥ 0.9 with ≥ 10 `trusted_verified`). Every worker that
+  returned the wrong hash gets one strike per check; 2 strikes → QUARANTINED (sticky, survives
+  reconnect and restart); its in-flight attempts are requeued and its unverified results are
+  invalidated with cascade (retroactive repair). Wrong tiles are replaced by the trusted result
+  (`Job.replace_result`). `verification_skipped` when nobody can check.
+- Optimistic execution: VERIFYING tiles satisfy dependencies; the job ends only when the output is
+  final and no check is outstanding.
+- Free comparisons: a cancelled or late work copy that finishes anyway is decoded and compared.
+- Wiring: dispatcher (check results, `result_from_quarantined`, `work_inflight` so a check never
+  blocks a requeue, one strike rule), scheduler (checks dispatched first each round), coordinator
+  (job-done condition), registry `trusted_verified`, report fields `verification_enabled`,
+  `verifications`, `verification_mismatches`, `verification_overhead_pct`, `tiebreaks`,
+  `free_replica_matches`, `repaired_tasks`, `verifications_skipped`, `quarantined`,
+  `detection_latency_s`; per worker `verified_ok`, `trusted_verified`. Console `VERIFY`, `STRIKE`,
+  `REPAIR` lines; events `verify_started`, `verify_result`, `worker_strike`,
+  `worker_quarantined`, `task_invalidated`, `verification_skipped`.
+- Phase check P10 in the gate (`hetero_malicious6`, `base_prob=1.0`, 1-tile chunks).
+
+### Tested
+See `docs/TESTING.md` (Phase 10): 41 new test functions (`test_verifier.py`, `test_e2e_malicious.py`);
+no earlier test needed changing. Manual check on one laptop, real CLI + `local_cluster.py`,
+`hetero_malicious6` (bad-phone lies 30 %, sneaky-phone 10 %), `tesar`, `blur_iterations=16`,
+fresh state dir per run:
+
+| Run | Output | Makespan / speedup | Checks | Mismatches | Quarantined (latency) | Repaired | Overhead |
+|---|---|---|---|---|---|---|---|
+| default `base_prob` 0.05, run 1 | **incorrect**, 4 wrong tiles in final | 3.07 s / 0.79 | 22 | (pre-fix count) | none; sneaky 1 strike | — | 26.8 % |
+| default `base_prob` 0.05, run 2 | correct | 2.59 s / 0.72 | 28 | 3 | sneaky-phone (1.17 s) | 37 | 24.6 % |
+| `base_prob=1.0` | correct | 3.23 s / 0.66 | 47 | 4 | sneaky-phone (1.22 s), bad-phone (0.82 s) | 42 | 32.5 % |
+| `verification.enabled=false` | **incorrect**, 5 wrong tiles (negative control) | 1.82 s / 2.99 | 0 | 0 | none | 0 | 0 % |
+| single `--malicious-prob 1.0` worker (M6) | correct | 1.77 s / 0.70 | 2 | 2 | liar (0.23 s) | 19 | 9.6 % |
+
+### Known issues
+- With the default `base_prob` 0.05 a liar that passes its 3 probation checks by luck gains
+  reputation and is then checked rarely, so wrong tiles can reach the output (run 1 above). This is
+  the residual risk of sampling (SECURITY_DESIGN S.13 item 1); `base_prob=1.0` removes it at a cost.
+- Speedup drops under verification on this laptop because every check runs on the local worker,
+  which is also the reference for speedup.
+- Pre-existing: the `local_cluster.py` secret-rotation race (Phase 8 known issues) still applies.
+  Use a fresh state dir for manual runs.
+
+<!-- gate:phase-10 -->
+#### Gate run — Phase 10
+
+**PHASE 10 GATE: PASS** — 2026-12-20T16:51:14+00:00 — branch `phase-10-verification` — Python 3.12.16
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 1.9s | Python 3.12.16; tools ok; branch phase-10-verification |
+| 2 compile | PASS | 0.1s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.0s | formatted |
+| 4 lint | PASS | 0.0s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 0.6s | mypy clean |
+| 6 sast | PASS | 1.9s | no medium/high findings |
+| 7 forbidden | PASS | 0.9s | clean; 1 reviewed exemption(s) |
+| 8 isolation | PASS | 0.1s | worker side = stdlib + numpy |
+| 9 requirements | PASS | 0.8s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 3.2s | no known vulnerabilities |
+| 11 unit+prop+integ | PASS | 237.6s | coverage 95.4% (threshold 85%) |
+| 12 security | PASS | 47.9s | security suite green |
+| 13 e2e | PASS | 298.4s | e2e green x3 |
+| 14 perf/soak | PASS | 2.4s | perf ok |
+| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 100%, protocol.py 100%, ratelimit.py 100%, tls.py 100%, validation.py 100%, enrollment.py 100%, verifier.py 99% |
+| 16 skip-guard | PASS | 0.3s | 1734 test cases, 0 skipped (all known); 912 test functions, +41 this phase (min 22) |
+| 17 phase-checks | PASS | 38.0s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH / P3: worker --diag ok, no secret in output / P4: 512x512 round_robin, 2 workers: output_correct, 20 attempts ok; coordinator + worker NET lines present / P5: kill (chaos.py) + drop workers: output_correct, 72 tasks done once each, 2 lost / 26 timed out recovered / P6: hetero5 + fastest: output_correct, 6 probed, 27 attempts with estimates, tile chunk sizes [8] / P7: hetero_faulty6 + round_robin x1 tile: output_correct, rep_final fast=0.99 slow=0.95 flaky=0.84 dropper=0.85 crasher=0.99 laptop=0.99 / P8: hetero5 + 15% + 15% charging, fastest: output_correct, 28 attempts with predicted_energy_j, 15% worker 0 attempts + 1 worker_ineligible_battery, model energy 1.1 J / P9: hetero5, tesar: output_correct, 47 attempts with cost+purpose (36 costed), 19 replicas / P10: hetero_malicious6, base_prob=1.0: output_correct, quarantined ['gate-w5', 'gate-w6'], 242 checks, 44 repaired |
+
+- Coverage: 95.4%
+- Test functions: 912 (+41 this phase); test cases run: 1734
+<!-- /gate:phase-10 -->

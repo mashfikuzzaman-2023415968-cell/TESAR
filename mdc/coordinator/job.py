@@ -65,6 +65,8 @@ class TaskStatus(enum.Enum):
 SATISFIED = frozenset({TaskStatus.DONE, TaskStatus.VERIFYING})
 # Tasks the scheduler may (re)send.
 RUNNABLE = frozenset({TaskStatus.READY, TaskStatus.INVALIDATED})
+# Attempts that do the job's work (verification attempts re-execute it: Phase 10).
+WORK_PURPOSES = frozenset({"primary", "replica"})
 
 
 @dataclass
@@ -250,14 +252,21 @@ class Job:
             if self.attempts[a].status == "inflight"
         ]
 
+    def work_inflight(self, task_id: str) -> list[Attempt]:
+        """In-flight *work* attempts (primary/replica) for ``task_id``.
+
+        A verification attempt in flight never keeps a task RUNNING (Phase 10).
+        """
+        return [a for a in self.inflight_attempts(task_id) if a.purpose in WORK_PURPOSES]
+
     def requeue(self, task_id: str) -> bool:
         """A RUNNING task lost its attempt: make it runnable again.
 
-        Does nothing (returns False) if another attempt for it is still in
+        Does nothing (returns False) if another work attempt for it is still in
         flight or the task already has a result.
         """
         task = self.tasks[task_id]
-        if task.status is not TaskStatus.RUNNING or self.inflight_attempts(task_id):
+        if task.status is not TaskStatus.RUNNING or self.work_inflight(task_id):
             return False
         task.status = TaskStatus.READY if self.deps_satisfied(task_id) else TaskStatus.PENDING
         return True
@@ -288,16 +297,20 @@ class Job:
         self.refresh()
         return True
 
-    def replace_result(self, task_id: str, result: Any, worker_id: str | None) -> None:
-        """Swap in a corrected result (Phase 10) and invalidate everything downstream."""
+    def replace_result(self, task_id: str, result: Any, worker_id: str | None) -> list[str]:
+        """Swap in a corrected result (Phase 10) and invalidate everything downstream.
+
+        Returns the dependents that lost their results.
+        """
         task = self.tasks[task_id]
         task.result = result
         task.result_sha256 = result_hash(result)
         task.produced_by = worker_id
         task.verified = True
         task.status = TaskStatus.DONE
-        self.invalidate_dependents(task_id)
+        affected = self.invalidate_dependents(task_id)
         self.refresh()
+        return affected
 
     def invalidate(self, task_id: str) -> list[str]:
         """Throw away ``task_id``'s result so it is re-executed; cascade downstream.
@@ -411,7 +424,7 @@ class Job:
         return self.grid.row_strip(self.tile_results(), row)
 
     def apply_chunk_output(
-        self, task_ids: list[str], output: U8Array, worker_id: str | None
+        self, task_ids: list[str], output: U8Array, worker_id: str | None, verified: bool = False
     ) -> list[str]:
         """Split a chunk's output per tile and mark each tile done; return accepted ids."""
         if self.grid is None:
@@ -421,7 +434,7 @@ class Job:
         accepted = []
         for (r, c), tile in tiles.items():
             tid = self.tile_id(r, c)
-            if self.mark_done(tid, tile, worker_id):
+            if self.mark_done(tid, tile, worker_id, verified):
                 accepted.append(tid)
         return accepted
 

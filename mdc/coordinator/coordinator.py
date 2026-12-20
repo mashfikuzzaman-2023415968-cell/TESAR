@@ -61,6 +61,7 @@ from mdc.coordinator.registry import Registry
 from mdc.coordinator.scheduler import Scheduler
 from mdc.coordinator.security_log import SecurityLog
 from mdc.coordinator.server import REVOCATION_CHECK_S, Server, ServerContext
+from mdc.coordinator.verifier import Verifier
 from mdc.tasks.benchmark import run_benchmark
 
 log = logging.getLogger(__name__)
@@ -112,6 +113,7 @@ class Coordinator:
         self.dispatcher: Dispatcher
         self.detector: FailureDetector
         self.scheduler: Scheduler
+        self.verifier: Verifier
         self.server: Server
         self.assembler: Assembler
         self.local_credential: LocalCredential | None = None
@@ -168,6 +170,15 @@ class Coordinator:
             ),
             estimators=self.estimators,
         )
+        self.verifier = Verifier(
+            cfg,
+            self.registry,
+            self.events,
+            self.security_log,
+            self.estimators.reputation,
+            netlog=self.netlog,
+        )
+        self.dispatcher.attach_verifier(self.verifier)
         self.scheduler = Scheduler(cfg, self.registry, self.dispatcher, policy, self.estimators)
         self.assembler = Assembler(self.output_dir, self.cache_dir)
         ssl_ctx = (
@@ -265,7 +276,9 @@ class Coordinator:
 
     def _on_change(self) -> None:
         self.scheduler.trigger()
-        if self.job is not None and self.job.final_ready():
+        # Optimistic execution, verified completion (Phase 10): final may run only
+        # when no verification check is outstanding.
+        if self.job is not None and self.job.final_ready() and self.verifier.outstanding() == 0:
             self._job_done.set()
 
     def local_active(self) -> bool:
@@ -368,6 +381,7 @@ class Coordinator:
         t0 = monotonic()
         job.start_t = t0
         self.dispatcher.start_job(job)
+        self.verifier.start_job(job)
         self.scheduler.start_job(job)
         try:
             finished = await wait_event(self._job_done, timeout_s if timeout_s is not None else 1e9)
@@ -394,6 +408,7 @@ class Coordinator:
             outcome,
             self.cfg.experiment.seed,
             self.estimators,
+            verifier=self.verifier,
         )
         self._write_json("report.json", report)
         self.last_job, self.last_report = job, report
