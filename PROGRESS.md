@@ -13,7 +13,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 5 | Taeen | `phase-05-failure-recovery` | done |
 | 6 | Taeen | `phase-06-netest-chunking` | done |
 | 7 | Taeen | `phase-07-reputation` | done |
-| 8 | Sara | `phase-08-energy` | — |
+| 8 | Sara | `phase-08-energy` | done |
 | 9 | Sara | `phase-09-tesar-policies` | — |
 | 10 | Sara | `phase-10-verification` | — |
 | 11 | Sara | `phase-11-dashboard` | — |
@@ -611,3 +611,89 @@ shaped workers' ping RTT stays near loopback; reputation is not yet used for dec
 - Coverage: 95.2%
 - Test functions: 797 (+25 this phase); test cases run: 1602
 <!-- /gate:phase-7 -->
+
+---
+
+## Phase 8 — Energy model and battery measurement
+
+**Owner:** Sara · **Branch:** `phase-08-energy`
+
+### Built
+- `energy.py`: `E = p_compute·compute_s + p_tx·transfer_s` per device class (unknown class =
+  phone), `capacity_j`, job budget `capacity · pct · max_job_energy_pct` (none while charging or
+  for an unknown level), and `EnergyModel`: the per-attempt ledger (commit on send; settle once —
+  measured times for an answered attempt, the prediction for a timeout/lost/error/cancelled one;
+  a late result after a timeout is not charged twice), budgets fixed at first sight, and measured
+  energy from PONG battery current (trapezoid, coordinator clock, `dt` ≤ 3 × sample interval,
+  20 A / 30 V caps, charging intervals skipped; pre-job samples → `idle_baseline_w`).
+- `energy` joins the `Estimators` bundle; `WorkerRecord` gains `energy_committed_j`, `budget_j`,
+  `battery_start` (spec 7.1) and two announcement flags.
+- Enforcement for every policy (scheduler): battery floor (unchanged rule in `eligible()`),
+  budgets fixed for late joiners each round, remote workers that cannot afford the next ready
+  tile dropped, every assignment re-checked against the live ledger; local takeover when no
+  remote worker may take work (`no_affordable_workers`). `fastest` and `round_robin` route
+  around unaffordable workers themselves (per-round headroom). The local worker is exempt.
+- `worker_ineligible_battery` (once per job, re-armed after recovery) and
+  `energy_budget_exhausted` (once per job) with `ENERGY` warning lines.
+- `attempt_sent.predicted_energy_j`; `report.json` per worker `energy_pred_j`, `energy_meas_j`,
+  `battery_start`, `budget_j`, `idle_baseline_w` and a top-level `idle_baseline_w`;
+  `snapshot.json` per worker `budget_j`, `battery_start`, `energy_committed_j` plus the energy
+  settings. Worker flag `--mock-charging`. Phase check P8 in the gate.
+
+### Tested
+See `docs/TESTING.md` (Phase 8): 37 new test functions (model, ledger, measurement, scheduler,
+policies, report, an e2e acceptance test). Manual check on one laptop, real CLI (`fastest`,
+default 2048×2048 image) with a temporary profile = `hetero5` + `low-phone` (mock 15 %) +
+`plugged-phone` (mock 15 %, `--mock-charging`), fresh state dir:
+- Run a (defaults): output correct, makespan 0.74 s; `low-phone` 0 attempts, one
+  `worker_ineligible_battery` and one `ENERGY battery below floor … pct=15% floor=20%` line;
+  `plugged-phone` 39 tiles with no budget; budgets 2430 J (90 %), 2160 J (80 %), 945 J
+  (`old-phone`, 35 %), 7200 J (`laptop-b`).
+- Run b (`energy.max_job_energy_pct=0.005`): output correct; `old-phone` stopped at its
+  0.945 J budget (0.94 J charged) with one `energy_budget_exhausted` and its `ENERGY` line; every
+  worker stayed within its budget.
+- Run c (`job.blur_iterations=64`, makespan 10.8 s): measured energy 21–31 J on the discharging
+  mock phones and `laptop-b` (model predictions 7–163 J: the mock's synthetic current and the
+  placeholder constants disagree, as expected before Phase 12 calibration), `null` for the
+  charging `plugged-phone` and the local worker (its sysfs battery reports charging),
+  7.6 J idle draw measured on `low-phone`, which got no work.
+
+### Known issues
+- `idle_baseline_w` is `null` in `--run-job` runs: the job starts as soon as the last worker is
+  ACTIVE, before two PONG samples exist for most workers. The unit tests cover the baseline; a
+  run whose workers connect well before the job (real phones joining over minutes) records it.
+- Energy constants are placeholders until the Phase 12 calibration; on one laptop the mock
+  battery's synthetic current is what "measured" means.
+- Pre-existing (not Phase 8): rerunning `local_cluster.py` against a running coordinator with
+  an existing state dir can get a worker `REJECT auth` — the script rotates the secret of an
+  already enrolled name while the coordinator re-reads `devices.json` only every 2 s (unknown ids
+  trigger an immediate re-read, known ids do not). The gate is unaffected (fresh state each time).
+
+<!-- gate:phase-8 -->
+#### Gate run — Phase 8
+
+**PHASE 8 GATE: PASS** — 2026-12-20T13:16:07+00:00 — branch `phase-08-energy` — Python 3.14.4
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 1.2s | Python 3.14.4; tools ok; branch phase-08-energy |
+| 2 compile | PASS | 0.1s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.1s | formatted |
+| 4 lint | PASS | 0.0s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 0.2s | mypy clean |
+| 6 sast | PASS | 1.5s | no medium/high findings |
+| 7 forbidden | PASS | 0.5s | clean; 1 reviewed exemption(s) |
+| 8 isolation | PASS | 0.1s | worker side = stdlib + numpy |
+| 9 requirements | PASS | 0.5s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 3.8s | no known vulnerabilities |
+| 11 unit+prop+integ | PASS | 224.4s | coverage 95.3% (threshold 85%) |
+| 12 security | PASS | 44.7s | security suite green |
+| 13 e2e | PASS | 86.8s | e2e green x1 |
+| 14 perf/soak | SKIP | 0.0s | perf from Phase 9, soak at Phase 14 |
+| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 100%, protocol.py 100%, ratelimit.py 100%, tls.py 100%, validation.py 100%, enrollment.py 100% |
+| 16 skip-guard | PASS | 0.2s | 1648 test cases, 0 skipped (all known); 834 test functions, +37 this phase (min 16) |
+| 17 phase-checks | PASS | 31.2s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH / P3: worker --diag ok, no secret in output / P4: 512x512 round_robin, 2 workers: output_correct, 20 attempts ok; coordinator + worker NET lines present / P5: kill (chaos.py) + drop workers: output_correct, 72 tasks done once each, 2 lost / 27 timed out recovered / P6: hetero5 + fastest: output_correct, 6 probed, 16 attempts with estimates, tile chunk sizes [8] / P7: hetero_faulty6 + round_robin x1 tile: output_correct, rep_final fast=0.99 slow=0.95 flaky=0.90 dropper=0.84 crasher=0.99 laptop=0.99 / P8: hetero5 + 15% + 15% charging, fastest: output_correct, 16 attempts with predicted_energy_j, 15% worker 0 attempts + 1 worker_ineligible_battery, model energy 0.8 J |
+
+- Coverage: 95.3%
+- Test functions: 834 (+37 this phase); test cases run: 1648
+<!-- /gate:phase-8 -->
