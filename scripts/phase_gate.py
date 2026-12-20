@@ -1120,6 +1120,62 @@ def check_p9(gate: Gate) -> str:
     )
 
 
+P10_REPORT_FIELDS = (
+    "verification_enabled",
+    "verifications",
+    "verification_mismatches",
+    "verification_overhead_pct",
+    "tiebreaks",
+    "free_replica_matches",
+    "repaired_tasks",
+    "quarantined",
+    "detection_latency_s",
+)
+
+
+def check_p10(gate: Gate) -> str:
+    """P10: the ``hetero_malicious6`` profile (its exact worker flags) with
+    ``verification.base_prob=1.0`` runs a job through the real CLI -> output_correct,
+    at least one ``worker_quarantined`` event, and the verification report fields.
+
+    A 1024x1024 image in 1-tile chunks (about 270 attempts) gives the 30 % liar
+    enough results that two of them are caught with near certainty."""
+    _import_repo()
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import local_cluster  # noqa: PLC0415
+
+    path = ROOT / "configs" / "cluster_profiles" / "hetero_malicious6.yaml"
+    profile = local_cluster.load_profile(path)
+    flags = [
+        [*(["--lab-mode"] if profile.lab_mode else []), "--slots", str(w.slots), *w.args]
+        for w in profile.workers
+    ]
+    run = _cli_job(
+        flags,
+        [
+            "scheduler.policy=tesar",
+            "verification.base_prob=1.0",
+            f"job.image_path={ROOT / 'data' / 'images' / 'test_1024.png'}",
+            "job.base_tile=64",
+            "chunking.adaptive=false",
+            "chunking.fixed_chunk_tiles=1",
+            "network.max_connections_per_ip=16",
+        ],
+    )
+    quarantined = [e for e in run.events if e["type"] == "worker_quarantined"]
+    if not quarantined:
+        raise StepFailed("no worker_quarantined event although every result was verified")
+    missing = [f for f in P10_REPORT_FIELDS if f not in run.report]
+    if missing:
+        raise StepFailed(f"report.json lacks {missing}")
+    names = {w["worker_id"]: n for n, w in run.report["per_worker"].items()}
+    caught = sorted(names.get(e["worker_id"], e["worker_id"]) for e in quarantined)
+    return (
+        f"hetero_malicious6, base_prob=1.0: output_correct, quarantined {caught}, "
+        f"{run.report['verifications']} checks, {run.report['repaired_tasks']} repaired"
+    )
+
+
 PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     0: check_p0,
     1: check_p1,
@@ -1131,6 +1187,7 @@ PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     7: check_p7,
     8: check_p8,
     9: check_p9,
+    10: check_p10,
 }
 
 
