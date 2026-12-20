@@ -16,6 +16,7 @@ from typing import Any
 from mdc.common.config import Config
 from mdc.coordinator.dispatcher import TrafficCounters
 from mdc.coordinator.job import Job
+from mdc.coordinator.netestimator import NetEstimator
 from mdc.coordinator.registry import Registry
 from mdc.tasks.base import compute_seconds
 
@@ -76,6 +77,7 @@ def build_report(
     timing: RunTiming,
     outcome: dict[str, Any],
     seed: int,
+    netest: NetEstimator | None = None,
 ) -> dict[str, Any]:
     """All metrics of one run (keys per spec 11.3)."""
     makespan_s, local_estimate = timing.makespan_s, timing.local_estimate_s
@@ -103,12 +105,16 @@ def build_report(
             "charging": record.battery.get("charging") if record.battery else None,
             "ms_per_unit": {k: e.value for k, e in record.speed.items()},
         }
+        if netest is not None:  # Phase 6: the network estimates at the end of the job
+            per_worker[record.name]["avg_rtt_ms"] = round(netest.rtt(record.worker_id) * 1000, 3)
+            per_worker[record.name]["bw_kbps"] = round(netest.bw(record.worker_id) * 8 / 1000, 1)
     return {
         "job_id": job.job_id,
         "job_type": job.job_type,
         "policy": cfg.scheduler.policy,
         "alpha": cfg.scheduler.alpha,
         "kappa": cfg.scheduler.kappa,
+        "adaptive_chunking": cfg.chunking.adaptive,
         "allow_local": cfg.scheduler.allow_local,
         "seed": seed,
         "image": job.image_path,

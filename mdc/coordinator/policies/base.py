@@ -15,10 +15,15 @@ Task order in ``ctx.ready``: stage-2 tasks first, then stage-1 tiles in
 row-major order. Finishing rows early keeps the DAG flowing (a row's
 statistics can start while other rows are still computing).
 
-Prediction (spec 8.6, Phase 6 item 2): ``queue_wait + transfer + compute``.
-Until the network estimator arrives in Phase 6 the transfer term uses no RTT
-and ``netest.default_bw_bytes_per_s``; :class:`WorkerView` already carries the
-``rtt_s`` and ``bw_bytes_per_s`` fields that Phase 6 fills with estimates.
+Prediction (spec 8.6, Phase 6 item 2)::
+
+    predicted_s = queue_wait_s + rtt + wire_bytes / bw + compute_s
+
+``rtt`` and ``bw`` are the network estimator's values for the worker (copied
+into :class:`WorkerView`), ``wire_bytes`` is the chunk's exact raw size (one
+shared halo) times the observed compression ratio of its task kind and
+direction, and ``queue_wait_s`` is the remaining predicted time of the
+worker's in-flight attempts divided by its slots.
 """
 
 from __future__ import annotations
@@ -58,6 +63,8 @@ class WorkerView:
     rtt_s: float = 0.0
     bw_bytes_per_s: float = 1_000_000.0
     inflight_remaining_s: float = 0.0  # sum of remaining predicted time of in-flight attempts
+    # λ, failures per second (Phase 7 estimates it; until then the configured default).
+    failure_rate_per_s: float = 0.0
 
     def speed(self, kind: str) -> float:
         """ms per work unit for ``kind`` (measured, else benchmark)."""
@@ -75,6 +82,11 @@ class SchedulingContext:
     now: float
     # Tasks reserved by the scheduler: never put them into another assignment's chunk.
     blocked: set[str] = field(default_factory=set)
+    # kind -> (wire/raw ratio of inputs, of outputs), from the network estimator.
+    compression: dict[str, tuple[float, float]] = field(default_factory=dict)
+    _wire_cache: dict[tuple[str, ...], tuple[float, float]] = field(
+        default_factory=dict, repr=False
+    )
 
     def worker(self, worker_id: str) -> WorkerView:
         """Look up an eligible worker by id."""
@@ -111,9 +123,21 @@ class SchedulingContext:
         """Predicted compute time of a chunk on ``worker`` (spec 8.6)."""
         return chunk_compute_s(self.job, task_ids, worker.speed)
 
+    def wire_bytes(self, task_ids: list[str] | tuple[str, ...]) -> tuple[float, float]:
+        """Estimated (input, output) bytes on the wire for a chunk.
+
+        Memoized for the round: the same chunk is costed on every worker.
+        """
+        key = tuple(task_ids)
+        cached = self._wire_cache.get(key)
+        if cached is None:
+            cached = chunk_wire_bytes(self.job, task_ids, self.compression)
+            self._wire_cache[key] = cached
+        return cached
+
     def transfer_s(self, task_ids: list[str] | tuple[str, ...], worker: WorkerView) -> float:
-        """``rtt + (bytes_in + bytes_out) / bw``."""
-        bytes_in, bytes_out = chunk_raw_bytes(self.job, task_ids)
+        """``rtt + (bytes_in + bytes_out) / bw`` with wire (compressed) sizes."""
+        bytes_in, bytes_out = self.wire_bytes(task_ids)
         return worker.rtt_s + (bytes_in + bytes_out) / max(1.0, worker.bw_bytes_per_s)
 
     @staticmethod
@@ -156,6 +180,17 @@ def chunk_raw_bytes(job: Job, task_ids: list[str] | tuple[str, ...]) -> tuple[in
     )
 
 
+def chunk_wire_bytes(
+    job: Job,
+    task_ids: list[str] | tuple[str, ...],
+    compression: dict[str, tuple[float, float]],
+) -> tuple[float, float]:
+    """Raw bytes times the observed compression ratio of the task kind (1.0 if unknown)."""
+    raw_in, raw_out = chunk_raw_bytes(job, task_ids)
+    ratio_in, ratio_out = compression.get(job.tasks[task_ids[0]].kind, (1.0, 1.0))
+    return raw_in * ratio_in, raw_out * ratio_out
+
+
 def predict_seconds(
     job: Job,
     task_ids: list[str] | tuple[str, ...],
@@ -163,10 +198,11 @@ def predict_seconds(
     rtt_s: float,
     bw_bytes_per_s: float,
     queue_wait_s: float,
+    compression: dict[str, tuple[float, float]],
 ) -> float:
     """The prediction of :meth:`SchedulingContext.predicted_s` from plain values
     (used by the dispatcher for assignments that come without a prediction)."""
-    bytes_in, bytes_out = chunk_raw_bytes(job, task_ids)
+    bytes_in, bytes_out = chunk_wire_bytes(job, task_ids, compression)
     transfer = rtt_s + (bytes_in + bytes_out) / max(1.0, bw_bytes_per_s)
     return queue_wait_s + transfer + chunk_compute_s(job, task_ids, speed)
 

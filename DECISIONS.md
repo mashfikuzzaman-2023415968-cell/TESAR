@@ -200,3 +200,38 @@ so a fixed delay may fire before or after the job. `chaos.py --events` starts it
 `job_started`, so the SIGKILL always lands mid-job and the check can require both lost and
 timed-out attempts. The pytest crash test keeps `--crash-after-s 2` with workers started after the
 coordinator is ready.
+
+**2026-12-20 — Phase 6 — Late results give no bandwidth sample.** A late-accepted result's
+round trip includes the time it sat past its timeout, so it would drag the estimate down; only
+timely accepted results feed the passive estimator.
+
+**2026-12-20 — Phase 6 — The probe echo uses the PING tolerance.** The echoed `t_c` of a
+PROBE_ACK must equal our send time within 1 µs (the same tolerance as PONGs: a JSON float round
+trip), and `received_bytes` must equal the probe size; otherwise the ACK still ends PROBING
+(the worker is not punished for a network oddity) but gives no bandwidth sample.
+
+**2026-12-20 — Phase 6 — λ is the configured default until Phase 7.** Every `WorkerView`
+carries `failure_rate_per_s = reputation.default_failure_rate_per_s` (0.001/s), so chunking's
+loss term is active but equal for all workers; Phase 7 replaces it with each device's estimate
+without changing the chunking code.
+
+**2026-12-20 — Phase 6 — The `Estimators` bundle holds network and reputation now.** The
+reputation counters from Phase 5 moved into the bundle so dispatcher, scheduler and report all
+see one instance; Phase 8 adds the energy model to the same bundle.
+
+**2026-12-20 — Phase 6 — HEARTBEAT keeps the per-window RTT and adds the estimates.** The line
+shows the window's measured min/avg/max (`rtt=`), then the estimator's smoothed RTT (`est=`)
+and bandwidth (`bw=`), so a reader sees both the raw samples and what the scheduler uses.
+
+**2026-12-20 — Phase 6 — The P6 gate check reports chunk sizes, it does not assert them.**
+On the gate's small job every tile is cheap, so every worker may earn the maximum chunk; the
+per-worker difference is asserted by `test_e2e_chunking.py`, whose workload is calibrated from
+the machine's benchmark (spec Phase 6 rules).
+
+**2026-12-20 — Phase 6 — Two earlier tests updated in place.**
+`test_policies_not_built_yet_are_refused[fastest]` now asserts that `fastest` is built (it
+exists since this phase); the `tesar` and `most_reliable` cases still assert refusal.
+`test_prediction_is_compute_plus_half_a_second` (Phase 5) now checks the Phase 6 prediction
+(`queue + rtt + wire_bytes / bw + compute`) and the estimates recorded in `attempt_sent`, which
+replace the flat 0.5 s allowance. Names kept as the skip guard requires; neither assertion is
+weaker than before.

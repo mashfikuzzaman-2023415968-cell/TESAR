@@ -50,6 +50,7 @@ from mdc.coordinator.beacon import (
 from mdc.coordinator.certs import CertInfo, ensure_certificate
 from mdc.coordinator.dispatcher import Dispatcher
 from mdc.coordinator.enrollment import DeviceRegistry
+from mdc.coordinator.estimators import Estimators
 from mdc.coordinator.failure_detector import FailureDetector
 from mdc.coordinator.job import Job
 from mdc.coordinator.job_builder import build_job
@@ -143,6 +144,7 @@ class Coordinator:
         (self.output_dir / "config_effective.yaml").write_text(dump_effective(cfg))
         self.registry = Registry(self.events, self.netlog)
         self.local_bench_ms_per_unit = await loop.run_in_executor(None, run_benchmark)
+        self.estimators = Estimators.from_config(cfg)
         self.dispatcher = Dispatcher(
             cfg,
             self.registry,
@@ -151,6 +153,7 @@ class Coordinator:
             channel_for=lambda wid: self.server.channel_for(wid),  # noqa: PLW0108 - late binding
             on_progress=self._on_change,
             netlog=self.netlog,
+            estimators=self.estimators,
         )
         self.detector = FailureDetector(
             cfg,
@@ -160,8 +163,12 @@ class Coordinator:
             dispatcher=self.dispatcher,
             close_connection=lambda wid: self.server.close_connection(wid),  # noqa: PLW0108
             on_change=self._on_change,
+            finish_probe=lambda rec, sample, timed_out: self.server.finish_probe(  # noqa: PLW0108
+                rec, sample, timed_out
+            ),
+            estimators=self.estimators,
         )
-        self.scheduler = Scheduler(cfg, self.registry, self.dispatcher, policy)
+        self.scheduler = Scheduler(cfg, self.registry, self.dispatcher, policy, self.estimators)
         self.assembler = Assembler(self.output_dir, self.cache_dir)
         ssl_ctx = (
             server_context(self.cert.cert_path, self.cert.key_path) if cfg.security.tls else None
@@ -179,6 +186,7 @@ class Coordinator:
                 security_log=self.security_log,
                 on_change=self._on_change,
                 netlog=self.netlog,
+                estimators=self.estimators,
             ),
             revocation_check_s=self.revocation_check_s,
         )
@@ -293,7 +301,10 @@ class Coordinator:
             "policy": self.cfg.scheduler.policy,
             "local_bench_ms_per_unit": self.local_bench_ms_per_unit,
             "scheduler": dataclasses.asdict(self.cfg.scheduler),
-            "workers": [r.snapshot() for r in self.registry],
+            "workers": [
+                {**r.snapshot(), **self.estimators.netest.snapshot(r.worker_id)}
+                for r in self.registry
+            ],
             "tasks": [
                 {
                     "task_id": t.task_id,
@@ -370,6 +381,7 @@ class Coordinator:
             RunTiming(makespan, local_estimate_s(job, speeds, fallback)),
             outcome,
             self.cfg.experiment.seed,
+            self.estimators.netest,
         )
         self._write_json("report.json", report)
         self.last_job, self.last_report = job, report

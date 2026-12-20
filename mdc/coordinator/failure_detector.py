@@ -32,7 +32,13 @@ State machine (spec 7.1), applied by :meth:`FailureDetector.check` every
   reputation), the tasks go back to READY and the scheduler is woken.
 
 The same check loop calls :meth:`Dispatcher.sweep_timeouts` (one periodic
-sweep instead of a timer per attempt, spec Phase 5 item 2).
+sweep instead of a timer per attempt, spec Phase 5 item 2) and ends the
+PROBING phase of a worker whose bandwidth probe got no answer within
+``PROBE_TIMEOUT_S`` (it becomes ACTIVE with the default bandwidth, spec 6.4
+step 6).
+
+Since Phase 6 the HEARTBEAT line also shows the network estimator's smoothed
+RTT (``est``) and bandwidth (``bw``).
 """
 
 from __future__ import annotations
@@ -46,9 +52,10 @@ from typing import Any, Protocol
 
 from mdc.common import protocol as P
 from mdc.common.config import Config
-from mdc.common.netlog import NetLog
+from mdc.common.netlog import NetLog, format_bytes
 from mdc.common.timeutil import monotonic
 from mdc.common.validation import clamp_battery
+from mdc.coordinator.estimators import Estimators
 from mdc.coordinator.registry import Registry, WorkerRecord, WorkerState
 
 log = logging.getLogger(__name__)
@@ -57,6 +64,7 @@ MAX_SANE_RTT_S = 600.0
 MAX_PINGS_REMEMBERED = 64  # bounded memory for seq -> send time
 ECHO_TOLERANCE_S = 1e-6  # echoed t_c must equal what we sent (JSON float round trip)
 CHECK_INTERVAL_S = 0.25  # state machine + timeout sweep period (spec Phase 5 item 2)
+PROBE_TIMEOUT_S = 3.0  # spec 6.4 step 6
 WATCHED = frozenset({WorkerState.ACTIVE, WorkerState.SUSPECT})
 
 
@@ -87,16 +95,19 @@ class _Window:
 class FailureDetector:
     """Sends PINGs, records PONGs, detects silent workers, sweeps attempt timeouts."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - collaborators are injected so tests can fake them
         self,
         config: Config,
         registry: Registry,
         connections: Callable[[], list[Any]],
+        *,
         netlog: NetLog | None = None,
         clock: Callable[[], float] = monotonic,
         dispatcher: Any = None,
         close_connection: Callable[[str], None] | None = None,
         on_change: Callable[[], None] | None = None,
+        finish_probe: Callable[[WorkerRecord, float | None, bool], None] | None = None,
+        estimators: Estimators | None = None,
     ) -> None:
         self.cfg = config
         self.registry = registry
@@ -106,6 +117,8 @@ class FailureDetector:
         self.dispatcher = dispatcher  # sweep_timeouts / on_disconnect
         self.close_connection = close_connection
         self.on_change = on_change
+        self.finish_probe = finish_probe
+        self.estimators = estimators
         self._seq = 0
         self._ping_sent: dict[int, float] = {}
         self._windows: dict[str, _Window] = {}
@@ -146,6 +159,14 @@ class FailureDetector:
         lv = self.cfg.liveness
         dead: list[str] = []
         for record in list(self.registry):
+            if (
+                record.state is WorkerState.PROBING
+                and record.probe_sent_t is not None
+                and now - record.probe_sent_t > PROBE_TIMEOUT_S
+                and self.finish_probe is not None
+            ):
+                self.finish_probe(record, None, True)
+                continue
             if record.state not in WATCHED:
                 continue
             silent = now - record.last_pong_t
@@ -208,12 +229,15 @@ class FailureDetector:
                 if rtts
                 else None
             )
+            netest = self.estimators.netest if self.estimators is not None else None
             self.netlog.local(
                 record.peer(),
                 "HEARTBEAT",
                 pings=window.pings,
                 pongs=window.pongs,
                 rtt=rtt,
+                est=f"{netest.rtt(record.worker_id) * 1000:.0f}ms" if netest else None,
+                bw=f"{format_bytes(netest.bw(record.worker_id))}/s" if netest else None,
                 state=record.state.value,
             )
             printed += 1

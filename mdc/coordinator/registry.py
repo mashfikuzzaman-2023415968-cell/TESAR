@@ -21,9 +21,10 @@ severity for SUSPECT, DEAD and QUARANTINED).
 
 Fields beyond spec 7.1 (``speed``, ``tiles_done``, ``attempts_sent``,
 ``chunk_tiles_sent``, ``peer_ip``) are listed in DECISIONS.md; later phases add
-theirs (probe bookkeeping in Phase 6, battery at job start in Phase 8).
-Phase 5 added ``error_streak``/``cooldown_until`` (error backoff) and
-``reported_active``/``reported_queued`` (queue info from PONGs).
+theirs (battery at job start in Phase 8). Phase 5 added ``error_streak`` and
+``cooldown_until`` (error backoff) and ``reported_active``/``reported_queued``
+(queue info from PONGs); Phase 6 added ``probe_id`` and ``probe_sent_t`` (the
+bandwidth probe in flight).
 """
 
 from __future__ import annotations
@@ -111,6 +112,8 @@ class WorkerRecord:
     reported_queued: int = 0  # ... and waiting there
     error_streak: int = 0  # consecutive error results (Phase 5 error backoff)
     cooldown_until: float = 0.0  # not scheduled before this time (monotonic)
+    probe_id: str | None = None  # the bandwidth PROBE in flight (Phase 6)
+    probe_sent_t: float | None = None  # when we sent it (our clock; the echo is not trusted)
 
     def ms_per_unit(self, kind: str) -> float:
         """Measured ms per work unit for ``kind``, else the benchmark value."""

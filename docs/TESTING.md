@@ -183,3 +183,41 @@ and `--run-job --wait-workers 6`, then
 `python scripts/local_cluster.py configs/cluster_profiles/hetero_faulty6.yaml` and, once the job
 runs, `python scripts/chaos.py --events runs/latest/events.jsonl --stop slow-phone@2 --cont slow-phone@8`.
 Watch SUSPECT/DEAD/RETRY/TIMEOUT lines; `report.json` has `output_correct: true`.
+
+## Phase 6 — Network estimation and adaptive chunking
+
+- `tests/test_netestimator.py` — defaults before any sample, RTT EWMA and minimum, probe sample
+  minus the minimum RTT, passive-sample formula on synthetic numbers, noisy samples (short or
+  small) ignored, hostile values (NaN, ∞, negative, wrong types) never reaching the estimates,
+  bandwidth clamping, compression ratios.
+- `tests/test_chunking.py` — the time-target formula, fast stable worker → larger chunk than a
+  slow one, low bandwidth → smaller, high λ → smaller and within the loss tolerance, min/max
+  respected (also when RTT exceeds the target), row boundary and non-runnable or taken tiles cut
+  the chunk, non-adaptive returns the fixed size, non-image tasks never chunked, a chunk's input
+  shares one halo.
+- `tests/test_policy_fastest.py` — registered as `fastest`; the fast worker wins with the
+  maximum chunk; comparison per tile, not per chunk; queue load spreads work and no tile is
+  assigned twice; the local worker only with `allow_local`; blocked tiles skipped; no capacity
+  → nothing; fixed chunks when adaptive chunking is off.
+- `tests/test_probe.py` (integration, raw protocol client) — the probe is 256 KiB and
+  incompressible, the worker stays PROBING until the ACK, then ACTIVE with a bandwidth sample and
+  a handshake RTT; a falsified echo or a wrong size → ACTIVE without a sample (`bw=rejected`); a
+  foreign probe id is ignored, the 3 s timeout activates the worker, a late ACK changes nothing;
+  PONGs feed the RTT estimate; the HEARTBEAT line shows `est` and `bw`; the probe timeout
+  boundary in the check loop.
+- `tests/test_e2e_chunking.py` (e2e) — a fast worker and a slow one (8× slower compute,
+  1.5 Mbit/s shaped link) under `fastest` with `target_task_s=0.1` and a blur iteration count
+  calibrated from this machine's benchmark (a 128×128 tile ≈ 10 ms on the fast worker): the
+  fast worker's average and largest chunks are bigger, and its measured speed is faster.
+- Updated: the dispatcher prediction test (`test_coordinator_units.py`) and a new prediction test
+  in `test_failure_detection.py` (estimates used, `est_rtt_s`/`est_bw_bytes_per_s` recorded).
+
+Phase check P6 (gate step 17) runs the `hetero5` profile's exact worker flags with the `fastest`
+policy through the real CLI: output correct, every worker probed, every `attempt_sent` event has
+`n_tiles`, `est_rtt_s` and `est_bw_bytes_per_s`, and the console shows `PROBE`/`PROBE_ACK`.
+
+Manual check (Phase 6): `python -m mdc.coordinator --headless --run-job --wait-workers 5
+--set scheduler.policy=fastest`, then `python scripts/local_cluster.py
+configs/cluster_profiles/hetero5.yaml`; watch the `PROBE_ACK bw=` values (the shaped
+`slow-phone` and `mid-phone` lowest) and compare `n_tiles` per worker in `events.jsonl` and
+`avg_rtt_ms`/`bw_kbps` in `report.json`.

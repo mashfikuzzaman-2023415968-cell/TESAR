@@ -20,6 +20,7 @@ from mdc.common.events import EventLogger
 from mdc.common.netlog import NetLog
 from mdc.common.ratelimit import SlidingCounter
 from mdc.coordinator.dispatcher import Dispatcher
+from mdc.coordinator.estimators import Estimators
 from mdc.coordinator.failure_detector import FailureDetector
 from mdc.coordinator.job import TaskStatus
 from mdc.coordinator.job_builder import build_image_job_from_array
@@ -93,7 +94,8 @@ class Harness:
         self.channels: dict[str, FakeChannel] = {}
         self.closed: list[str] = []
         self.changes = 0
-        self.reputation = Reputation()
+        self.estimators = Estimators.from_config(cfg)
+        self.reputation = self.estimators.reputation
         self.dispatcher = Dispatcher(
             cfg,
             self.registry,
@@ -102,7 +104,7 @@ class Harness:
             self.channels.get,
             self._changed,
             netlog=self.netlog,
-            reputation=self.reputation,
+            estimators=self.estimators,
         )
         self.clock = Clock()
         self.detector = FailureDetector(
@@ -344,12 +346,23 @@ async def test_timeout_sweep_requeues_and_cancels() -> None:
     assert retry and retry[0].fields["attempt"] == "2" and retry[0].fields["after"] == "timeout"
 
 
-def test_prediction_is_compute_plus_half_a_second() -> None:
+async def test_prediction_is_compute_plus_half_a_second() -> None:
+    """Name kept from Phase 5 (spec G.2 step 16). Since Phase 6 the flat 0.5 s network
+    allowance is replaced by the estimates: queue + rtt + wire bytes / bw + compute."""
     h = Harness(1)
     rec = h.registry.get("w0")
     rec.bench_ms_per_unit = 2.0
-    work = h.job.tasks[TILE].work_units
-    assert h.dispatcher.predict_s([TILE], rec) == pytest.approx(work * 2.0 / 1000 + 0.5)
+    h.estimators.netest.on_rtt("w0", 0.05)
+    h.estimators.netest.on_probe_ack("w0", 100_000, 0.15)  # 100 kB in 0.1 s -> 1 MB/s
+    task = h.job.tasks[TILE]
+    moved = task.input_bytes_est + task.output_bytes_est
+    expected = 0.05 + moved / 1_000_000 + task.work_units * 2.0 / 1000
+    assert h.dispatcher.predict_s([TILE], rec) == pytest.approx(expected)
+    attempt = h.send("w0")
+    sent = h.of_type("attempt_sent")[-1]
+    assert sent["est_rtt_s"] == 0.05 and sent["est_bw_bytes_per_s"] == pytest.approx(1e6)
+    assert attempt.timeout_s == pytest.approx(max(1.0, 2 * attempt.predicted_s + 0.5))
+    await h.dispatcher.drain()
 
 
 async def test_timeout_waits_for_other_inflight_copy() -> None:

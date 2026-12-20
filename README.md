@@ -64,7 +64,8 @@ python -m mdc.cli bench                        # this machine's ms per work unit
 python -m mdc.cli reference --check-hash       # MATCH on every correct platform (phones too)
 ```
 
-Running a job (from Phase 4; the TESAR policy itself arrives in Phase 9, so choose a baseline):
+Running a job (from Phase 4; the TESAR policy itself arrives in Phase 9, so choose `fastest`
+(Phase 6: network estimates and adaptive chunking), `round_robin` or `local`):
 
 ```bash
 python -m mdc.cli enroll --name w1 --out w1.join

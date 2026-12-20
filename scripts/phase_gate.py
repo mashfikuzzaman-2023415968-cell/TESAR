@@ -940,6 +940,40 @@ def check_p5(gate: Gate) -> str:
     )
 
 
+P6_SENT_FIELDS = ("n_tiles", "est_rtt_s", "est_bw_bytes_per_s")
+
+
+def check_p6(gate: Gate) -> str:
+    """P6: the ``hetero5`` profile (its exact worker flags) runs a small job with the
+    ``fastest`` policy through the real CLI -> output_correct; every worker was probed;
+    ``attempt_sent`` events carry ``n_tiles``, ``est_rtt_s`` and ``est_bw_bytes_per_s``;
+    the coordinator console shows PROBE/PROBE_ACK."""
+    _import_repo()
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import local_cluster  # noqa: PLC0415
+
+    profile = local_cluster.load_profile(ROOT / "configs" / "cluster_profiles" / "hetero5.yaml")
+    flags = [
+        [*(["--lab-mode"] if profile.lab_mode else []), "--slots", str(w.slots), *w.args]
+        for w in profile.workers
+    ]
+    run = _cli_job(flags, ["scheduler.policy=fastest", "job.base_tile=64"])
+    probed = {e["worker_id"] for e in run.events if e["type"] == "probe_done"}
+    remote = {w["worker_id"] for w in run.report["per_worker"].values() if not w["trusted"]}
+    if not remote <= probed:
+        raise StepFailed(f"{len(remote - probed)} worker(s) never finished a probe")
+    sent = [e for e in run.events if e["type"] == "attempt_sent"]
+    lacking = [e["attempt_id"] for e in sent if any(f not in e for f in P6_SENT_FIELDS)]
+    if not sent or lacking:
+        raise StepFailed(f"attempt_sent events without {P6_SENT_FIELDS}: {lacking[:3]}")
+    _require_net(run.coord_out, ("PROBE", "PROBE_ACK"), "coordinator")
+    sizes = sorted({e["n_tiles"] for e in sent if e["task_ids"][0].startswith("s1_")})
+    return (
+        f"hetero5 + fastest: output_correct, {len(probed)} probed, "
+        f"{len(sent)} attempts with estimates, tile chunk sizes {sizes}"
+    )
+
+
 PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     0: check_p0,
     1: check_p1,
@@ -947,6 +981,7 @@ PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     3: check_p3,
     4: check_p4,
     5: check_p5,
+    6: check_p6,
 }
 
 

@@ -34,11 +34,14 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
 |---|---|
 | `coordinator.py` | Builds and wires every component; `start()`, `run_job()`, `stop()` in dependency order |
 | `__main__.py` | CLI, banner (bind address, LAN addresses, worker command, fingerprint, policy), exit codes |
-| `server.py` | `asyncio.start_server` with TLS; ban and connection limits right after TLS; handshake; per-connection reader; live revocation |
+| `server.py` | `asyncio.start_server` with TLS; ban and connection limits right after TLS; handshake (first RTT sample); bandwidth probe; per-connection reader; live revocation |
 | `registry.py` | `WorkerRecord` per enrolled `worker_id` (survives reconnects); state machine; `STATE` lines |
-| `failure_detector.py` | PING keepalive (concurrent sends, each bounded by one interval), PONG bookkeeping, `HEARTBEAT` summaries; a 0.25 s check loop for SUSPECT/DEAD and the attempt-timeout sweep |
+| `failure_detector.py` | PING keepalive (concurrent sends, each bounded by one interval), PONG bookkeeping, `HEARTBEAT` summaries with the estimates; a 0.25 s check loop for SUSPECT/DEAD, the attempt-timeout sweep and the probe timeout |
 | `scheduler.py` | Event-driven loop: wakes on any change or every 0.5 s; enforces capacity and validity of every policy decision; error cooldowns, trusted fallback, local takeover |
-| `policies/` | Pure decision functions (`local`, `round_robin` now; `fastest` Phase 6; `most_reliable`, `tesar` Phase 9) |
+| `policies/` | Pure decision functions (`local`, `round_robin`, `fastest` now; `most_reliable`, `tesar` Phase 9) |
+| `netestimator.py` | Per-worker RTT (EWMA + minimum) and bandwidth (probe + passive samples), per-kind compression ratios |
+| `chunking.py` | Adaptive chunk size per worker: time target, loss tolerance under λ, min/max, row boundary |
+| `estimators.py` | One bundle of models (network, reputation counters) shared by server, dispatcher, scheduler, detector and report |
 | `dispatcher.py` | Attempts: send, result checks (ownership, late rules, integrity, schema, staleness), accept, requeue, cancel, timeouts, error backoff |
 | `reputation.py` | Per-device success/failure counters by kind (Phase 7 adds the score and λ) |
 | `job.py`, `job_builder.py` | Task DAG and its construction (Phase 2) |
@@ -52,7 +55,9 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
 1. `run_job()` builds the job in a thread, starts the reference computation in another thread,
    writes `snapshot.json` and emits `job_started`.
 2. The scheduler wakes up, collects eligible workers (ACTIVE and
-   `len(inflight) < slots + prefetch`), asks the policy and re-checks each assignment.
+   `len(inflight) < slots + prefetch`), gives each the network estimates, asks the policy
+   and re-checks each assignment. `fastest` sizes a chunk per worker (`chunking.py`) and
+   compares predicted time per tile.
 3. The dispatcher packs the chunk input, records an `Attempt` and writes `TASK_ASSIGN` in a
    background task (a slow link never blocks scheduling).
 4. Each `TASK_RESULT` passes the ownership, lateness, integrity, schema and staleness checks
@@ -89,7 +94,7 @@ line (spec Section 10 and 6.5). This is the single place where the mapping is ke
 | `attempt_timeout` | `TIMEOUT` (warning), `TASK_CANCEL`, `RETRY` | coord | 5 |
 | `task_fallback_local` | `FALLBACK` | coord | 5 |
 | `worker_cooldown` | — (the `TASK_RESULT status=error` line before it) | coord | 5 |
-| `probe_done` | `PROBE`, `PROBE_ACK` | both | 6 |
+| `probe_done` | `PROBE`, `PROBE_ACK` (with the measured bandwidth), `STATE PROBING→ACTIVE` | both | 6 |
 | `verify_started`, `verify_result`, `worker_quarantined` | `VERIFY`, `STRIKE`, `REPAIR` | coord | 10 |
 | `dashboard_started` | `HTTP`, `WS_OPEN`, `WS_CLOSE` | coord | 11 |
 

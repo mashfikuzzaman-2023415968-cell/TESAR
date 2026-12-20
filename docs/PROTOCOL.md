@@ -185,8 +185,13 @@ Why it is safe:
 * **Mutual:** a rogue coordinator that somehow presents the right certificate still cannot
   produce `proof` without the device secret.
 
-After WELCOME the coordinator registers the worker, sends a bandwidth `PROBE` (Phase 6), and
-the worker becomes eligible for tasks when the probe completes (or after 3 s). If the same
+After WELCOME the coordinator registers the worker (PROBING) and sends a bandwidth `PROBE`
+of 256 KiB random bytes in a background task (Phase 6); the worker becomes eligible for tasks
+when the matching `PROBE_ACK` arrives or after 3 s (then with the default bandwidth). The
+coordinator times the probe from its own record of the send time; the echoed `probe_id` and
+`t_c` must match exactly and `received_bytes` must equal the probe size, otherwise the ACK
+still ends PROBING but gives no bandwidth sample. CHALLENGE sent → HELLO received is the
+worker's first RTT sample; PONGs give the rest. If the same
 `worker_id` connects again while an old session exists, the old session is closed and its
 in-flight attempts are reassigned; reputation is keyed by `worker_id`, so it carries over.
 
@@ -243,4 +248,12 @@ The worker lines start in Phase 3 and the coordinator's in Phase 4 (plus `LISTEN
 `LAN_IP` line:
 ```
 2026-12-19 14:03:20.001  NET  coord         ·  192.168.0.10           LAN_IP        method=route
+```
+
+Phase 6 adds the probe after WELCOME and the estimates in each `HEARTBEAT`:
+```
+2026-12-19 14:03:22.426  NET  coord         →  phone-a@192.168.0.23   PROBE         bytes=256.0KB
+2026-12-19 14:03:22.611  NET  coord         ←  phone-a@192.168.0.23   PROBE_ACK     bytes=256.0KB elapsed=185ms bw=1.4MB/s
+2026-12-19 14:03:22.612  NET  coord         ↔  phone-a@192.168.0.23   STATE         PROBING→ACTIVE reason=probe_done
+2026-12-19 14:03:52.430  NET  coord         ·  phone-a@192.168.0.23   HEARTBEAT     pings=6 pongs=6 rtt=9/12/18ms est=12ms bw=1.2MB/s state=ACTIVE
 ```
