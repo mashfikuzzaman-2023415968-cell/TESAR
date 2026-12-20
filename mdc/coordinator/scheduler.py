@@ -48,6 +48,7 @@ from mdc.coordinator.estimators import Estimators
 from mdc.coordinator.job import RUNNABLE, Job, TaskNode
 from mdc.coordinator.policies.base import Assignment, Policy, SchedulingContext, WorkerView
 from mdc.coordinator.registry import Registry, WorkerRecord
+from mdc.coordinator.reputation import battery_eligible
 
 log = logging.getLogger(__name__)
 
@@ -112,10 +113,16 @@ class Scheduler:
         )
 
     def eligible(self) -> list[WorkerRecord]:
-        """ACTIVE workers with free capacity that are not in an error cooldown."""
+        """ACTIVE workers with free capacity, not in an error cooldown, battery not below
+        the floor (R = 0 there, spec Phase 7; the trusted local worker is exempt)."""
         now = monotonic()
+        floor = self.cfg.workers.min_battery_pct
         return [
-            r for r in self.registry.active() if self.capacity(r) > 0 and now >= r.cooldown_until
+            r
+            for r in self.registry.active()
+            if self.capacity(r) > 0
+            and now >= r.cooldown_until
+            and (r.trusted or battery_eligible(r.battery, floor))
         ]
 
     @staticmethod
@@ -191,8 +198,8 @@ class Scheduler:
             rtt_s=self.estimators.netest.rtt(record.worker_id),
             bw_bytes_per_s=self.estimators.netest.bw(record.worker_id),
             inflight_remaining_s=self.inflight_remaining_s(record, now),
-            # λ is estimated from Phase 7 on; until then every worker gets the default.
-            failure_rate_per_s=self.cfg.reputation.default_failure_rate_per_s,
+            failure_rate_per_s=self.estimators.reputation.failure_rate(record.worker_id),
+            rep=self.estimators.reputation.rep(record.worker_id),
         )
 
     def schedule_once(self) -> int:

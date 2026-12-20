@@ -481,6 +481,8 @@ class NetLog:
 
     def _write(self, line_without_time: str, sev: str) -> str:
         line = f"{format_timestamp(self._clock())}  {line_without_time}".rstrip()
+        if not self._unicode:  # REPUTATION lines carry "λ=" (spec 6.5)
+            line = line.replace("λ", "lambda")
         if len(line) > MAX_LINE:
             line = line[: MAX_LINE - 3] + "..."
         self._logger.info(line, extra={_SEV_ATTR: sev, _ID_ATTR: self._id})

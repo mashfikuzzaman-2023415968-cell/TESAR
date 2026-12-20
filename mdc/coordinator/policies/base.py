@@ -63,8 +63,8 @@ class WorkerView:
     rtt_s: float = 0.0
     bw_bytes_per_s: float = 1_000_000.0
     inflight_remaining_s: float = 0.0  # sum of remaining predicted time of in-flight attempts
-    # λ, failures per second (Phase 7 estimates it; until then the configured default).
-    failure_rate_per_s: float = 0.0
+    failure_rate_per_s: float = 0.0  # λ, failures per second of assigned work (Phase 7)
+    rep: float = 0.5  # Beta reputation, expected P(success) (Phase 7)
 
     def speed(self, kind: str) -> float:
         """ms per work unit for ``kind`` (measured, else benchmark)."""
