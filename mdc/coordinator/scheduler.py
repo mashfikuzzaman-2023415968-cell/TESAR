@@ -45,6 +45,11 @@ volunteers' batteries is a safety rule, not a preference:
 * every assignment a policy returns is re-checked against the live ledger
   (commitments of the sends just made included) before it is sent.
 
+Replicas (Phase 9) pass the same checks (capacity, another device than every
+in-flight copy, live energy ledger; the battery floor already removed
+low-battery workers from the context) and one more: a replica is sent only if
+its primary was sent, so a dropped primary never leaves an orphan replica.
+
 The trusted local worker is exempt from all three.
 
 The loop is stopped with a flag plus a wake-up plus cancellation, never
@@ -69,7 +74,6 @@ from mdc.coordinator.policies.base import (
     Policy,
     SchedulingContext,
     WorkerView,
-    predict_energy_j,
 )
 from mdc.coordinator.registry import Registry, WorkerRecord
 from mdc.coordinator.reputation import battery_eligible
@@ -210,19 +214,6 @@ class Scheduler:
 
     # ---------------------------------------------------------------- energy
 
-    def task_energy_j(self, job: Job, task_ids: tuple[str, ...], record: WorkerRecord) -> float:
-        """Predicted energy of a chunk on ``record`` (same formula as the dispatcher's)."""
-        netest = self.estimators.netest
-        return predict_energy_j(
-            job,
-            task_ids,
-            record.ms_per_unit,
-            netest.rtt(record.worker_id),
-            netest.bw(record.worker_id),
-            netest.compression_table(),
-            self.estimators.energy.powers(record.device_class),
-        )
-
     def _emit(self, event: str, **fields: Any) -> None:
         events = getattr(self.dispatcher, "events", None)
         if events is not None:
@@ -254,7 +245,7 @@ class Scheduler:
     def _budget_ok(self, job: Job, first: TaskNode, record: WorkerRecord) -> bool:
         """Can ``record`` afford ``first`` as a single tile? Announces exhaustion once per job."""
         energy = self.estimators.energy
-        if energy.affordable(record, self.task_energy_j(job, (first.task_id,), record)):
+        if energy.affordable(record, self.estimators.chunk_energy_j(job, (first.task_id,), record)):
             return True
         if not record.budget_announced:
             record.budget_announced = True
@@ -286,6 +277,11 @@ class Scheduler:
             if self._battery_ok(record) and self._budget_ok(job, first, record):
                 usable.add(record.worker_id)
         return usable
+
+    def _local_view(self, now: float) -> WorkerView | None:
+        """The trusted local worker's view whatever its state (TESAR's T_loc, Phase 9)."""
+        local = next((r for r in self.registry if r.trusted), None)
+        return self._view(local, now) if local is not None else None
 
     def _view(self, record: WorkerRecord, now: float) -> WorkerView:
         p_compute, p_tx = self.estimators.energy.powers(record.device_class)
@@ -343,6 +339,7 @@ class Scheduler:
             now=now,
             blocked=reserved,
             compression=self.estimators.netest.compression_table(),
+            local_view=self._local_view(now),
         )
         taken: set[str] = set(reserved)
         for assignment in self.policy.assign(ctx):
@@ -357,9 +354,13 @@ class Scheduler:
                 or any(job.tasks[t].status not in RUNNABLE for t in ids)
             ):
                 continue
+            if assignment.purpose == "replica" and not all(job.inflight_attempts(t) for t in ids):
+                continue  # its primary was not sent (dropped by a check): no orphan replicas
             if any(a.worker_id == record.worker_id for t in ids for a in job.inflight_attempts(t)):
                 continue  # a second copy must run on a different device
-            if not self.estimators.energy.affordable(record, self.task_energy_j(job, ids, record)):
+            if not self.estimators.energy.affordable(
+                record, self.estimators.chunk_energy_j(job, ids, record)
+            ):
                 continue  # the live ledger says no, whatever the policy decided
             if self.dispatcher.send(assignment) is not None:
                 taken.update(ids)

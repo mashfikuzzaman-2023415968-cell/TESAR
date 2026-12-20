@@ -64,9 +64,12 @@ python -m mdc.cli bench                        # this machine's ms per work unit
 python -m mdc.cli reference --check-hash       # MATCH on every correct platform (phones too)
 ```
 
-Running a job (from Phase 4; the TESAR policy itself arrives in Phase 9, so choose `fastest`
-(Phase 6: network estimates and adaptive chunking), `round_robin` or `local`). From Phase 7
-`report.json` shows each device's reputation (`rep_final`) and failure rate (`lambda_final`):
+Running a job (from Phase 4). The default policy is `tesar` (Phase 9): it balances speed and
+reliability per tile with `scheduler.alpha` (1 = speed only, like `fastest`; 0 = reliability
+only, like `most_reliable`) and sends replicas when a device's reliability is below
+`scheduler.reliability_target`. Other policies: `fastest` (Phase 6: network estimates and
+adaptive chunking), `most_reliable`, `round_robin`, `local`. From Phase 7 `report.json` shows each
+device's reputation (`rep_final`) and failure rate (`lambda_final`):
 
 ```bash
 python -m mdc.cli enroll --name w1 --out w1.join
@@ -93,6 +96,16 @@ charging); devices below `workers.min_battery_pct` (unless charging) or out of b
 tasks (`ENERGY` console line). `report.json` shows per device `energy_pred_j`, `energy_meas_j`
 (integrated from the battery current, when reported), `battery_start`/`battery_end` and
 `budget_j`. Emulated batteries: `--battery mock --mock-battery-pct 15 [--mock-charging]`.
+
+TESAR trade-off and its offline optimum (Phase 9): `attempt_sent` events carry each copy's
+`purpose` and TESAR `cost`, `report.json` counts `replicas`, and the MILP (needs `pulp` +
+`highspy`, both in `requirements.lock`) compares the greedy rule with the optimum on a run's
+snapshot:
+
+```bash
+python -m mdc.coordinator --headless --run-job --wait-workers 2 --set scheduler.alpha=0.8
+python -m mdc.coordinator.policies.milp_offline --snapshot runs/latest/snapshot.json --alpha 0.5
+```
 
 Coordinator flags: `--bind HOST`, `--port N`, `--advertise HOST`, `--net-log quiet|normal|verbose`,
 `--no-color`, `--log-level`, `--output-dir DIR`, `--exit-after-job`, `--wait-timeout-s S`. Results

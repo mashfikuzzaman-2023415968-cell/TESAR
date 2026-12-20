@@ -5,7 +5,8 @@ traffic and per-worker task counts. Fields whose model arrives later are added
 by that phase, never filled with placeholder values: RTT/bandwidth (Phase 6),
 ``rep_final``/``lambda_final`` (Phase 7), energy (Phase 8: per worker
 ``energy_pred_j``, ``energy_meas_j``, ``battery_start``, ``budget_j``,
-``idle_baseline_w``; top-level ``idle_baseline_w``), replication (Phase 9),
+``idle_baseline_w``; top-level ``idle_baseline_w``), replication (Phase 9:
+``replication``, ``reliability_target``, ``max_replicas``, ``replicas``),
 verification (Phase 10).
 """
 
@@ -124,6 +125,11 @@ def build_report(
         "kappa": cfg.scheduler.kappa,
         "adaptive_chunking": cfg.chunking.adaptive,
         "allow_local": cfg.scheduler.allow_local,
+        # Phase 9: replication settings and how many extra copies were sent
+        "replication": cfg.scheduler.replication,
+        "reliability_target": cfg.scheduler.reliability_target,
+        "max_replicas": cfg.scheduler.max_replicas,
+        "replicas": sum(1 for a in sent if a.purpose == "replica"),
         "seed": seed,
         "image": job.image_path,
         "blur_iterations": job.params.get("blur_iterations"),

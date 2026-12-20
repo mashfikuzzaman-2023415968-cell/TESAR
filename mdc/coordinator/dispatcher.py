@@ -69,8 +69,10 @@ twice.
 
 Console (R6): every ``TASK_ASSIGN``, ``TASK_RESULT`` and ``TASK_CANCEL`` is a
 NET line, as are ``INTEGRITY_FAIL``, ``INVALID``, ``TIMEOUT``, ``RETRY``,
-and ``LATE`` (an error backoff is the ``worker_cooldown`` event; the
-``TASK_RESULT status=error`` line before it is what the console shows). Attempt ids are
+``LATE`` and (Phase 9) ``REPLICA``, which gives the reason for every extra
+copy (``R=0.71 < target 0.90``); ``TASK_ASSIGN`` shows ``purpose=``. An error
+backoff is the ``worker_cooldown`` event; the ``TASK_RESULT status=error``
+line before it is what the console shows. Attempt ids are
 shown as their first 12 characters (``att_`` + 8 hex digits): a prefix of the
 full id in ``events.jsonl`` and on the worker's console, short enough that the
 line's other fields fit in the 160-character limit (see DECISIONS.md).
@@ -97,7 +99,7 @@ from mdc.common.timeutil import monotonic
 from mdc.common.validation import ValidationError, clamp_durations, validate_json_result
 from mdc.coordinator.estimators import Estimators
 from mdc.coordinator.job import Attempt, Job
-from mdc.coordinator.policies.base import Assignment, predict_energy_j, predict_seconds
+from mdc.coordinator.policies.base import Assignment, predict_seconds
 from mdc.coordinator.registry import Registry, WorkerRecord
 from mdc.coordinator.reputation import battery_eligible
 from mdc.coordinator.security_log import SecurityLog
@@ -214,15 +216,7 @@ class Dispatcher:
         """Predicted energy of a chunk on ``record`` (compute + transfer, no queue wait)."""
         if self.job is None:
             return 0.0
-        return predict_energy_j(
-            self.job,
-            task_ids,
-            record.ms_per_unit,
-            self.netest.rtt(record.worker_id),
-            self.netest.bw(record.worker_id),
-            self.netest.compression_table(),
-            self.energy.powers(record.device_class),
-        )
+        return self.estimators.chunk_energy_j(self.job, task_ids, record)
 
     def measured_energy_j(self, attempt: Attempt, record: WorkerRecord) -> float:
         """Energy from the measured times of an answered attempt.
@@ -317,6 +311,8 @@ class Dispatcher:
                 6,
             ),
             predicted_energy_j=round(energy_j, 4),
+            # Phase 9: the policy's score (tesar); None for policies without a cost model.
+            cost=None if assignment.cost is None else round(assignment.cost, 6),
         )
         if self.netlog is not None:
             self.netlog.sent(
@@ -325,13 +321,26 @@ class Dispatcher:
                 attempt=shown_id(attempt.attempt_id),
                 tiles=len(task_ids),
                 bytes=format_bytes(len(payload)),
-                **({} if attempt.purpose == "primary" else {"purpose": attempt.purpose}),
+                purpose=attempt.purpose,
                 timeout=f"{attempt.timeout_s:.1f}s",
             )
+            if attempt.purpose == "replica":
+                self._replica_line(channel.peer, attempt, assignment.group_reliability)
         task = asyncio.create_task(self._write(channel, msg, attempt))
         self._send_tasks.add(task)
         task.add_done_callback(self._send_tasks.discard)
         return attempt
+
+    def _replica_line(self, peer: str, attempt: Attempt, group: float | None) -> None:
+        """``REPLICA`` NET line: why an extra copy was sent (spec Phase 9 rules)."""
+        if self.netlog is None:
+            return
+        target = self.cfg.scheduler.reliability_target
+        why = f"R={group:.2f} < target {target:.2f}" if group is not None else "extra copy"
+        copies = 0
+        if self.job is not None:
+            copies = len(self.job.inflight_attempts(attempt.task_ids[0]))
+        self.netlog.local(peer, "REPLICA", why, attempt=shown_id(attempt.attempt_id), copies=copies)
 
     async def _write(self, channel: Channel, msg: P.Message, attempt: Attempt) -> None:
         try:

@@ -14,7 +14,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 6 | Taeen | `phase-06-netest-chunking` | done |
 | 7 | Taeen | `phase-07-reputation` | done |
 | 8 | Sara | `phase-08-energy` | done |
-| 9 | Sara | `phase-09-tesar-policies` | — |
+| 9 | Sara | `phase-09-tesar-policies` | done |
 | 10 | Sara | `phase-10-verification` | — |
 | 11 | Sara | `phase-11-dashboard` | — |
 | 12 | Sara | `phase-12-deployment` | — |
@@ -697,3 +697,85 @@ default 2048×2048 image) with a temporary profile = `hetero5` + `low-phone` (mo
 - Coverage: 95.3%
 - Test functions: 834 (+37 this phase); test cases run: 1648
 <!-- /gate:phase-8 -->
+
+## Phase 9 — Scheduling policies: fastest, most_reliable, TESAR (+ offline MILP)
+
+**Owner:** Sara · **Branch:** `phase-09-tesar-policies`
+
+### Built
+- `policies/most_reliable.py`: max `R(chunk, d)`, ties to the shorter prediction, then worker id;
+  adaptive chunks, per-round slots and energy headroom (`RoundLedger`, shared with `tesar`).
+- `policies/tesar.py` (the default): per-tile cost `α·(Ts/n)/T_loc + (1−α)·κ·(−ln max(R,1e-6))/n`,
+  `T_loc` from the trusted local worker even when busy (`SchedulingContext.local_view`; mean
+  benchmark without one); replicas of the same chunk in cost order until `1 − Π(1 − R_i)` reaches
+  `reliability_target` or `max_replicas`, never on the primary's device, on an unaffordable device,
+  or for a trusted primary. The docstring explains why `−ln R` is used and separates the paper's
+  idea from this system's extensions.
+- `policies/milp_offline.py`: MILP (pulp + HiGHS, pulp 3/4 shim) on a run's `snapshot.json` vs
+  greedy TESAR simulated on the same predictions; CLI
+  `python -m mdc.coordinator.policies.milp_offline --snapshot … --alpha …` (exit 3 without pulp).
+- Wiring: `Assignment.cost`/`group_reliability`; `attempt_sent.cost` (`null` for policies
+  without a cost model); `TASK_ASSIGN purpose=primary|replica` always; `REPLICA R=… < target …
+  copies=…`; the scheduler drops a replica whose primary was not sent; `report.json`
+  `replication`, `replicas`, `reliability_target`, `max_replicas`; one energy prediction
+  `Estimators.chunk_energy_j` for dispatcher and scheduler; chunking guards non-finite estimates.
+- `docs/TESAR_ALIGNMENT.md` completed except the paper sections (no PDF in `docs/paper/`).
+  Phase check P9 in the gate.
+
+### Tested
+See `docs/TESTING.md` (Phase 9): 37 new test functions (`test_policies.py`, `test_perf_smoke.py`),
+three earlier tests updated in place (DECISIONS.md). The gate ran on Python 3.12 (pulp 4); CI also
+runs 3.11 (pulp 3). Manual check on one laptop, real CLI, fresh state dir per run:
+- `hetero_faulty6`, `tesar`, default 2048×2048 image with `job.blur_iterations=64`: output
+  correct in 9.76 s (speedup 3.12); 48 primary + 40 replica attempts, all 88 with a numeric
+  cost (0.34–3199); 40 `REPLICA` lines; 38 copies cancelled after another copy won; 2 lost and 6
+  late attempts recovered. Final rep: local 0.95, laptop-b 0.94, fast-phone 0.90, crasher-phone
+  0.88, slow/dropper 0.80, flaky-phone 0.49 (λ 0.53/s). The crasher's 15 s crash did not happen
+  before the job ended.
+- MILP on that snapshot (60 tasks × 7 devices): α = 0 → greedy = optimum (0.001000); α = 1 →
+  greedy = optimum (0.238459, makespan 0.228 s); α = 0.5 → greedy 2.652 vs optimum 0.594 (347 %
+  above). Mostly an objective-scale mismatch, see Known issues.
+- `hetero5`, `tesar`, `blur_iterations=16`: α = 0 → 1.91 s, 68 tiles on the local worker
+  (R = 0.9999), 21 replicas; α = 1 → 1.59 s, 44 tiles on the local worker, 31 replicas; both
+  output correct.
+
+### Known issues
+- The online TESAR cost and the MILP objective, both as written in the spec, weight speed
+  differently (per-task queue-inclusive time / `T_loc` vs makespan / `M_ref`, about `N/2` apart).
+  The MILP gap at intermediate α is therefore not purely greedy sub-optimality (DECISIONS.md,
+  Phase 9). This is for the team to reconcile once the paper's objective is known.
+- Initial replication burst: new workers start at rep 0.5 < 0.9, so early chunks get up to two
+  replicas until reputations grow (spec rule as written; bounded by free slots and budgets).
+- Paper sections of `docs/TESAR_ALIGNMENT.md` are still *to fill in* (no PDF).
+- Comparing the hashes of two finished replicas (a free verification) is left to Phase 10.
+- Pre-existing: the `local_cluster.py` secret-rotation race (Phase 8 known issues) still applies.
+  Use a fresh state dir for manual runs.
+
+<!-- gate:phase-9 -->
+#### Gate run — Phase 9
+
+**PHASE 9 GATE: PASS** — 2026-12-20T14:25:12+00:00 — branch `phase-09-tesar-policies` — Python 3.12.16
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 1.8s | Python 3.12.16; tools ok; branch phase-09-tesar-policies |
+| 2 compile | PASS | 0.3s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.0s | formatted |
+| 4 lint | PASS | 0.0s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 0.2s | mypy clean |
+| 6 sast | PASS | 1.6s | no medium/high findings |
+| 7 forbidden | PASS | 0.6s | clean; 1 reviewed exemption(s) |
+| 8 isolation | PASS | 0.1s | worker side = stdlib + numpy |
+| 9 requirements | PASS | 0.7s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 4.8s | no known vulnerabilities |
+| 11 unit+prop+integ | PASS | 248.6s | coverage 95.4% (threshold 85%) |
+| 12 security | PASS | 49.1s | security suite green |
+| 13 e2e | PASS | 89.9s | e2e green x1 |
+| 14 perf/soak | PASS | 2.5s | perf ok |
+| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 100%, protocol.py 100%, ratelimit.py 100%, tls.py 100%, validation.py 100%, enrollment.py 100% |
+| 16 skip-guard | PASS | 0.2s | 1693 test cases, 0 skipped (all known); 871 test functions, +37 this phase (min 20) |
+| 17 phase-checks | PASS | 39.2s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH / P3: worker --diag ok, no secret in output / P4: 512x512 round_robin, 2 workers: output_correct, 20 attempts ok; coordinator + worker NET lines present / P5: kill (chaos.py) + drop workers: output_correct, 72 tasks done once each, 2 lost / 29 timed out recovered / P6: hetero5 + fastest: output_correct, 6 probed, 16 attempts with estimates, tile chunk sizes [8] / P7: hetero_faulty6 + round_robin x1 tile: output_correct, rep_final fast=0.99 slow=0.95 flaky=0.80 dropper=0.83 crasher=0.99 laptop=0.99 / P8: hetero5 + 15% + 15% charging, fastest: output_correct, 16 attempts with predicted_energy_j, 15% worker 0 attempts + 1 worker_ineligible_battery, model energy 0.7 J / P9: hetero5, tesar: output_correct, 34 attempts with cost+purpose (34 costed), 18 replicas |
+
+- Coverage: 95.4%
+- Test functions: 871 (+37 this phase); test cases run: 1693
+<!-- /gate:phase-9 -->

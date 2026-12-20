@@ -1084,6 +1084,42 @@ def check_p8(gate: Gate) -> str:
     )
 
 
+P9_REPORT_FIELDS = ("replication", "replicas", "reliability_target", "max_replicas")
+
+
+def check_p9(gate: Gate) -> str:
+    """P9: the ``hetero5`` profile (its exact worker flags) runs a small job with
+    ``tesar`` through the real CLI -> output_correct; every ``attempt_sent`` has
+    ``cost`` and ``purpose``, at least one with a numeric cost; ``report.json`` has
+    ``replication``, ``replicas``, ``reliability_target`` and ``max_replicas``."""
+    _import_repo()
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import local_cluster  # noqa: PLC0415
+
+    profile = local_cluster.load_profile(ROOT / "configs" / "cluster_profiles" / "hetero5.yaml")
+    flags = [
+        [*(["--lab-mode"] if profile.lab_mode else []), "--slots", str(w.slots), *w.args]
+        for w in profile.workers
+    ]
+    run = _cli_job(flags, ["scheduler.policy=tesar", "job.base_tile=64"])
+    sent = [e for e in run.events if e["type"] == "attempt_sent"]
+    lacking = [e["attempt_id"] for e in sent if "cost" not in e or "purpose" not in e]
+    if not sent or lacking:
+        raise StepFailed(f"attempt_sent events without cost/purpose: {lacking[:3]}")
+    costed = [e for e in sent if isinstance(e["cost"], (int, float))]
+    if not costed:
+        raise StepFailed("no attempt_sent carries a numeric tesar cost")
+    missing = [f for f in P9_REPORT_FIELDS if f not in run.report]
+    if missing:
+        raise StepFailed(f"report.json lacks {missing}")
+    if run.report.get("policy") != "tesar":
+        raise StepFailed(f"report.json policy is {run.report.get('policy')!r}, not tesar")
+    return (
+        f"hetero5, tesar: output_correct, {len(sent)} attempts with cost+purpose "
+        f"({len(costed)} costed), {run.report['replicas']} replicas"
+    )
+
+
 PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     0: check_p0,
     1: check_p1,
@@ -1094,6 +1130,7 @@ PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     6: check_p6,
     7: check_p7,
     8: check_p8,
+    9: check_p9,
 }
 
 

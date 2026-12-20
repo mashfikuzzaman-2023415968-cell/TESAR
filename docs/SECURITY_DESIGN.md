@@ -273,6 +273,26 @@ join code would make the phone unable to connect. `network.advertise_host` or `-
 * **Every attempt is charged once:** a late result after a timeout finds its attempt already
   settled; failed attempts are charged their prediction (conservative).
 
+## Phase 9 controls (in place): policies cannot be steered past the safety rules
+
+* **Policies stay pure and are re-checked.** `most_reliable` and `tesar` only return
+  assignments; the scheduler still enforces capacity, runnable tasks, the battery floor,
+  SUSPECT/QUARANTINED exclusion and the live energy ledger for each one. Replicas pass the same
+  checks plus two more: never on a device that already runs a copy of the task, and never without
+  a sent primary.
+* **Replicas respect volunteers' batteries.** A replica is offered only to devices that can
+  afford the same chunk on top of the energy already given out in the round. Devices below the
+  battery floor are never in the context. A trusted-local primary never gets a replica.
+* **Inputs a worker can influence are clamped.** The TESAR cost reads only measured or clamped
+  values (speed EWMA, RTT, bandwidth, `rep`, λ). `R` is floored at 1e-6 before `−ln`. A non-finite
+  or negative prediction costs ∞ and is never preferred, and `T_loc ≥ 1e-9`. Adaptive chunking
+  falls back to the smallest chunk on a non-finite estimate instead of raising (hostile-value
+  tests in `tests/test_policies.py`). A worker that lies about its speed can attract work, but
+  its rep and λ fall when it fails, and Phase 10 adds result verification.
+* **The MILP is offline.** `milp_offline` reads a local `snapshot.json` the coordinator wrote, with
+  strict JSON loading and non-finite values replaced by defaults. It never touches the network,
+  and the coordinator never imports it.
+
 ## Controls still to come (spec S.12)
 
 | Phase | Controls | Tests |
