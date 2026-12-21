@@ -1359,6 +1359,102 @@ def check_p13(gate: Gate) -> str:
     return f"{len(configs)} dry runs, E1 with 5 policies correct, {len(figures)} figure files"
 
 
+def _copy_shipped_files(target: Path) -> int:
+    """Copy what git would ship (tracked and new, never ignored files); return the count."""
+    listing = run(["git", "ls-files", "--cached", "--others", "--exclude-standard"], timeout=60)
+    expect_ok(listing, "git ls-files")
+    names = [n for n in listing.stdout.splitlines() if (ROOT / n).is_file()]
+    for name in names:
+        (target / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, target / name)
+    return len(names)
+
+
+def _wait_for_text(path: Path, text: str, proc: subprocess.Popen[bytes], timeout_s: float) -> None:
+    """Block until ``path`` contains ``text``; fail if ``proc`` exits first."""
+    deadline = time.monotonic() + timeout_s
+    while text not in path.read_text(encoding="utf-8", errors="replace"):
+        if proc.poll() is not None or time.monotonic() > deadline:
+            print(path.read_text(encoding="utf-8", errors="replace")[-3000:])
+            raise StepFailed(f"quick start: the coordinator never printed {text!r}")
+        time.sleep(0.1)
+
+
+def _run_quick_start(commands: list[list[str]], tmp: Path) -> dict[str, Any]:
+    """Run the README's three commands in ``tmp/repo`` like a new user; return the report.
+
+    Only what a script needs is added: a free port, no dashboard, exit after the job."""
+    import socket  # noqa: PLC0415
+
+    repo, home = tmp / "repo", tmp / "home"
+    home.mkdir()
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "MDC_JOIN_CODE")}
+    env["HOME"] = str(home)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = str(sock.getsockname()[1])
+    images, coordinator, cluster = (py(*command[1:]) for command in commands)
+    coordinator += ["--headless", "--exit-after-job", "--port", port]
+    cluster += ["--coordinator", f"127.0.0.1:{port}"]
+    expect_ok(run(images, cwd=repo, env=env, timeout=120), "quick start: test images")
+    log = tmp / "coordinator.txt"
+    procs: list[subprocess.Popen[bytes]] = []
+    try:
+        with log.open("wb") as out, (tmp / "cluster.txt").open("wb") as cluster_out:
+            coord = subprocess.Popen(  # our own tool with the README's arguments, no shell
+                coordinator, cwd=repo, env=env, stdout=out, stderr=subprocess.STDOUT
+            )
+            procs.append(coord)
+            _wait_for_text(log, "Workers can connect", coord, 60)
+            procs.append(
+                subprocess.Popen(  # our own tool with the README's arguments, no shell
+                    cluster, cwd=repo, env=env, stdout=cluster_out, stderr=subprocess.STDOUT
+                )
+            )
+            code = coord.wait(timeout=300)
+    finally:
+        for proc in reversed(procs):
+            if proc.poll() is None:
+                proc.terminate()  # the cluster script stops its workers on SIGTERM
+                try:
+                    proc.wait(30)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+    if code != 0:
+        print(log.read_text(errors="replace")[-3000:])
+        raise StepFailed(f"quick start: the coordinator exited with {code}")
+    report: dict[str, Any] = json.loads((repo / "runs" / "latest" / "report.json").read_text())
+    return report
+
+
+def check_p14(gate: Gate) -> str:
+    """P14: the README's own quick-start commands work in a temporary copy of the shipped
+    files with a fresh ``HOME``; every reference and excerpt in the final documents is valid."""
+    _import_repo()
+    from scripts import check_docs  # noqa: PLC0415
+
+    problems = check_docs.check_all(ROOT)
+    if problems:
+        raise StepFailed("documents: " + "; ".join(problems[:5]))
+    commands = check_docs.quick_start((ROOT / "README.md").read_text(encoding="utf-8"))
+    if len(commands) != 3:  # noqa: PLR2004 - images, coordinator, cluster
+        raise StepFailed(f"the quick start has {len(commands)} commands, expected 3")
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp = Path(tmp_dir)
+        copied = _copy_shipped_files(tmp / "repo")
+        report = _run_quick_start(commands, tmp)
+    if report.get("output_correct") is not True or report.get("n_workers_remote") != 5:  # noqa: PLR2004
+        raise StepFailed(
+            f"quick start: output_correct={report.get('output_correct')}, "
+            f"remote workers={report.get('n_workers_remote')}"
+        )
+    return (
+        f"README quick start in a clean copy ({copied} files): 5 workers, output correct in "
+        f"{report['makespan_s']:.1f} s; document references and excerpts valid"
+    )
+
+
 PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     0: check_p0,
     1: check_p1,
@@ -1374,6 +1470,7 @@ PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     11: check_p11,
     12: check_p12,
     13: check_p13,
+    14: check_p14,
 }
 
 
