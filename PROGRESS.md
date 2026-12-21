@@ -17,7 +17,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 9 | Sara | `phase-09-tesar-policies` | done |
 | 10 | Sara | `phase-10-verification` | done |
 | 11 | Sara | `phase-11-dashboard` | done |
-| 12 | Sara | `phase-12-deployment` | — |
+| 12 | Sara | `phase-12-deployment` | done |
 | 13 | Sara | `phase-13-experiments` | — |
 | 14 | Sara | `phase-14-final` | — |
 
@@ -954,6 +954,59 @@ found two small issues, fixed before run 2: `WS_CLOSE` reported 1001 for a dropp
 - Coverage: 95.7%
 - Test functions: 1064 (+152 this phase); test cases run: 1994
 <!-- /gate:phase-11 -->
+
+## Phase 12 — Android/Termux deployment, diagnostics and calibration
+
+**Owner:** Sara · **Branch:** `phase-12-deployment`
+
+### Built
+- `scripts/package_worker.py` (+ `package_worker.sh` wrapper): deterministic `dist/mdc-worker.zip`
+  (sorted entries, 1980-01-01 timestamps, fixed modes and compression) with worker code only
+  (`mdc/common` without `config.py`, `mdc/tasks`, `mdc/worker`, `mdc/cli.py`,
+  `requirements-worker.txt`, `termux_setup.sh`, generated `WORKER_README.txt`). It refuses
+  credential file names, join-code values and private keys, writes `mdc-worker.zip.sha256`, and
+  prints the hash and the exact laptop/phone commands. `scripts/termux_setup.sh` per spec.
+- `python -m mdc.coordinator --diag` (`mdc/coordinator/diag.py`): certificate (created if
+  missing) and fingerprint, LAN address and method, all addresses, advertised address, TCP/UDP port
+  availability, firewall hints per OS plus WSL NAT advice, one test beacon per destination; never
+  reads join codes, secrets or the dashboard token.
+- Worker `--diag` extended: listens for beacons and tests a plain TCP connection also without a
+  join file (fingerprint marked "not checked").
+- `python -m mdc.cli calibrate-energy --runs DIR` (`mdc/calibrate.py`): exact two-variable NNLS per
+  device class on the existing measured `compute_s`/`transfer_s`, ≥ 2 samples per class, skips
+  trusted/charging/unmeasured workers, prints suggestions only.
+- Rotation race (Phase 8 known issue) fixed: a bad MAC re-reads a changed device registry and
+  checks once more.
+- `docs/DEPLOYMENT_TERMUX.md` with the network troubleshooting checklist (incl. WSL) and the §8
+  real-device checklist for Phase 14. Result banner text no longer repeats the icon's ✓/✗.
+- Phase check P12 in the gate.
+
+### Tested
+See `docs/TESTING.md` (Phase 12): 46 new test functions (55 cases); the gate counts +48 against
+the Phase 11 baseline because it includes the 2 `test_httpserver.py` tests of PR #13. Manual check
+in WSL (no phone; the physical test is Phase 14), fresh state dir, coordinator on port 50110
+(another coordinator was using 50010):
+- `scripts/package_worker.sh` twice and the P12 check: the same SHA-256 `de4fd730…6f27a91`
+  (37 files, 89 468 bytes). Served with `python -m http.server`, fetched with `curl`,
+  `sha256sum -c` → `mdc-worker.zip: OK`, server stopped.
+- `coordinator --diag`: certificate created now, WSL NAT address `172.27.148.67` (method route)
+  with the mirrored-networking/port-forward hint, 50110 free, test beacon sent to 3 destinations.
+- From the unzipped tree (`python -E -s`, nothing else on the path): worker `--diag` with the join
+  file heard the pinned beacon although a second coordinator was beaconing on the LAN, TLS pin ok;
+  without a join file it reported the *other* coordinator's beacon as "not checked" and a
+  reachable TCP port. The unzipped worker then ran a 512×512 job: 12 tasks, `output_correct: true`.
+- No secret form (hex, base64, join code, `MDC1.`, `PRIVATE KEY`) in either diag's output.
+- `calibrate-energy` on the 10 existing reports (mock batteries): 47 usable samples; suggested
+  phone `p_compute_w` 4.38 / `p_tx_w` 2.07 (current 2 / 1.2), laptop 3.40 / 0 with the note that
+  the data cannot separate compute from transfer. These come from mock currents and only show the
+  tool works; real values need phones (Phase 14).
+
+### Known issues
+- Nothing was run on a real phone (by design: Phase 14). The guide's Termux steps follow the spec
+  and current Termux packaging but are unverified on hardware until then.
+- The result banner text change has not been looked at in a real browser yet.
+- `compute_s`/`transfer_s` cover answered attempts only, so calibrated constants lean slightly high
+  for unreliable devices (DECISIONS).
 
 <!-- gate:phase-12 -->
 #### Gate run — Phase 12
