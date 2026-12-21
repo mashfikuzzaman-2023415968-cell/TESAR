@@ -4,6 +4,8 @@
 
 **Reliability-aware compute offloading in a mobile device cloud, over real sockets.**
 
+**[Homepage](https://mashfikuzzaman-2023415968-cell.github.io/TESAR/)** · [Release v1.0.0](https://github.com/mashfikuzzaman-2023415968-cell/TESAR/releases/tag/v1.0.0)
+
 [![gate](https://github.com/mashfikuzzaman-2023415968-cell/TESAR/actions/workflows/ci.yml/badge.svg)](https://github.com/mashfikuzzaman-2023415968-cell/TESAR/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -268,6 +270,7 @@ Details, state machines and one task's full journey: [docs/ARCHITECTURE.md](docs
 | `experiments/` | Experiment runner and figures |
 | `tests/` | Unit, property, integration, end-to-end, security and soak tests |
 | `docs/` | See below |
+| `site/` | The homepage (built static files), published by `.github/workflows/pages.yml` |
 
 ## Tests, gate and experiments
 

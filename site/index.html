@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TESAR-Live: reliability-aware offloading to nearby phones</title>
+  <meta name="description" content="Reliability-aware compute offloading in a mobile device cloud, over real sockets.">
+  <meta name="theme-color" content="#0A0D14" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F6F5F1" media="(prefers-color-scheme: light)">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="TESAR-Live: reliability-aware offloading to nearby phones">
+  <meta property="og:description" content="Reliability-aware compute offloading in a mobile device cloud, over real sockets.">
+  <meta property="og:url" content="https://mashfikuzzaman-2023415968-cell.github.io/TESAR/">
+  <meta property="og:image" content="https://mashfikuzzaman-2023415968-cell.github.io/TESAR/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Turn the phones around you into one reliable computer, over a field of coloured blocks.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://mashfikuzzaman-2023415968-cell.github.io/TESAR/og.png">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <script>
+    /* Set the theme before first paint so the wrong one never flashes. */
+    (function () {
+      var d = document.documentElement, mode = 'system';
+      d.classList.remove('no-js'); d.classList.add('js');
+      try { mode = localStorage.getItem('tesar-theme') || 'system'; } catch (e) {}
+      if (mode !== 'light' && mode !== 'dark') mode = 'system';
+      var dark = mode === 'dark' || (mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+      d.dataset.theme = dark ? 'dark' : 'light';
+      d.dataset.themeMode = mode;
+    })();
+  </script>
+  <script type="module" crossorigin src="./assets/index-Dx_hhXT8.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CzU4Ymgq.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <!-- Fixed frame: the two vertical column lines and their dotted rulers stay put while content scrolls. -->
+  <div class="frame" aria-hidden="true">
+    <span class="frame__line frame__line--l"></span>
+    <span class="frame__line frame__line--r"></span>
+  </div>
+
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-cross" viewBox="0 0 12 12"><circle cx="6" cy="6" r="2.6" fill="none" stroke="currentColor" stroke-width="1"/><path d="M6 0v3.2M6 8.8V12M0 6h3.2M8.8 6H12" stroke="currentColor" stroke-width="1"/></symbol>
+    <symbol id="i-arrow-circ" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 10h7M10.5 6.8 13.7 10l-3.2 3.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-arrow-ne" viewBox="0 0 12 12"><path d="M3.5 8.5 8.5 3.5M4.5 3.5h4v4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 16.5h6M10 13.5v3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 1.8v2M10 16.2v2M1.8 10h2M16.2 10h2M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M4.2 15.8l1.4-1.4M14.4 5.6l1.4-1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 20 20"><path d="M16.5 12.2A6.8 6.8 0 0 1 7.8 3.5a6.8 6.8 0 1 0 8.7 8.7z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+  </svg>
+
+  <header class="nav" id="nav">
+    <div class="nav__inner">
+      <a class="logo" href="#top" aria-label="TESAR-Live, back to top">
+        <svg class="logo__mark" viewBox="0 0 20 20" aria-hidden="true">
+          <rect x="0" y="0" width="5.6" height="5.6"/><rect x="7.2" y="0" width="5.6" height="5.6"/><rect x="14.4" y="0" width="5.6" height="5.6"/>
+          <rect x="0" y="7.2" width="5.6" height="5.6"/><rect x="7.2" y="7.2" width="5.6" height="5.6" class="logo__on"/><rect x="14.4" y="7.2" width="5.6" height="5.6"/>
+          <rect x="0" y="14.4" width="5.6" height="5.6"/><rect x="7.2" y="14.4" width="5.6" height="5.6"/><rect x="14.4" y="14.4" width="5.6" height="5.6"/>
+        </svg>
+        <span class="logo__word">TESAR-Live</span>
+      </a>
+
+      <nav class="nav__links" aria-label="Sections">
+        <ul>
+          <li><a href="#how" data-scramble><svg class="nav__cross" aria-hidden="true"><use href="#i-cross"/></svg><span>How it works</span></a></li>
+          <li><a href="#architecture" data-scramble><svg class="nav__cross" aria-hidden="true"><use href="#i-cross"/></svg><span>Architecture</span></a></li>
+          <li><a href="#features" data-scramble><svg class="nav__cross" aria-hidden="true"><use href="#i-cross"/></svg><span>Features</span></a></li>
+          <li><a href="#results" data-scramble><svg class="nav__cross" aria-hidden="true"><use href="#i-cross"/></svg><span>Results</span></a></li>
+          <li><a href="#protocol" data-scramble><svg class="nav__cross" aria-hidden="true"><use href="#i-cross"/></svg><span>Protocol</span></a></li>
+          <li><a href="#faq" data-scramble><svg class="nav__cross" aria-hidden="true"><use href="#i-cross"/></svg><span>FAQ</span></a></li>
+        </ul>
+      </nav>
+
+      <div class="nav__actions">
+        <button type="button" class="icon-btn" data-theme-toggle aria-label="Theme: System" title="Theme: System">
+          <svg class="ti ti--system" aria-hidden="true"><use href="#i-monitor"/></svg>
+          <svg class="ti ti--light" aria-hidden="true"><use href="#i-sun"/></svg>
+          <svg class="ti ti--dark" aria-hidden="true"><use href="#i-moon"/></svg>
+        </button>
+        <a class="pill-solid" href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR" target="_blank" rel="noopener">
+          GitHub <svg aria-hidden="true"><use href="#i-arrow-ne"/></svg>
+        </a>
+        <button type="button" class="menu-btn" aria-expanded="false" aria-controls="sheet">
+          <span class="menu-btn__bars" aria-hidden="true"></span><span>Menu</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="sheet" id="sheet" hidden>
+    <nav aria-label="Sections (menu)">
+      <ul>
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#architecture">Architecture</a></li>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#results">Results</a></li>
+        <li><a href="#protocol">Protocol</a></li>
+        <li><a href="#faq">FAQ</a></li>
+      </ul>
+    </nav>
+    <a class="pill-solid sheet__gh" href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR" target="_blank" rel="noopener">GitHub <svg aria-hidden="true"><use href="#i-arrow-ne"/></svg></a>
+  </div>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero__dots" aria-hidden="true"></div>
+      <div class="hero__field" id="field" aria-hidden="true"></div>
+      <div class="hero__scrim" aria-hidden="true"></div>
+
+      <div class="hero__content">
+        <p class="eyebrow" data-hero="0"><span class="eyebrow__px" aria-hidden="true"></span>MOBILE DEVICE CLOUD · TLS · OPEN SOURCE</p>
+        <h1 class="h1" id="hero-title" data-hero="150" data-glitch aria-label="Turn the phones around you into one reliable computer.">
+          <span class="h1__line">Turn the <em class="px">phones</em> around you</span>
+          <span class="h1__line">into one <em class="px">reliable</em> computer.</span>
+        </h1>
+        <p class="hero__sub" data-hero="450">A laptop splits a heavy image job into tiles and hands them to nearby phones and laptops. When devices crash, leave or lie, it notices, reassigns the work and checks the final result byte for byte.</p>
+        <div class="hero__ctas" data-hero="600">
+          <a class="btn-grad" href="#start">
+            <span class="btn-grad__pill">Run it in 3 commands <svg aria-hidden="true"><use href="#i-arrow-circ"/></svg></span>
+          </a>
+          <a class="btn-ghost" href="#demo">Watch a job</a>
+        </div>
+        <p class="hero__note" data-hero="700">Python · MIT licence · v1.0.0</p>
+      </div>
+    </section>
+
+    <div class="hline" aria-hidden="true"></div>
+
+    <!-- 6.3 Live job window -->
+    <section class="demo" id="demo" aria-labelledby="demo-title">
+      <canvas class="demo__stars" data-starfield aria-hidden="true"></canvas>
+      <h2 class="sr-only" id="demo-title">A job running live: tiles, devices and a caught liar</h2>
+      <div class="demo__stage container">
+        <canvas class="noise-col noise-col--l" data-noise="device" aria-hidden="true"></canvas>
+        <div class="win" data-reveal data-rim>
+          <div class="win__notch" aria-hidden="true"></div>
+          <div class="win__rim" aria-hidden="true"></div>
+          <div class="win__bar">
+            <span class="win__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="win__title">TESAR-Live · job_6cc7 · test_2048.png · 16 × 16 tiles</span>
+          </div>
+          <div class="win__body demo__body">
+            <div class="demo__mapwrap">
+              <div class="tilemap" id="tilemap" role="img" aria-label="Tile map of a 16 by 16 tile job. Tiles are handed out in chunks, computed by devices, verified; one device's wrong tiles flash red and are redone by others."></div>
+              <ul class="legend" aria-label="Tile legend">
+                <li><span class="lg lg--wait"></span>waiting</li>
+                <li><span class="lg lg--run"></span>running</li>
+                <li><span class="lg lg--done"></span>done</li>
+                <li><span class="lg lg--ver"></span>verified</li>
+                <li><span class="lg lg--bad"></span>wrong, recomputed</li>
+              </ul>
+            </div>
+            <div class="demo__side">
+              <p class="demo__sidehead"><span>Workers</span><span class="demo__progress" id="demo-progress">0 / 256</span></p>
+              <ul class="wlist" id="wlist"></ul>
+            </div>
+            <div class="toasts" id="toasts" aria-live="polite"></div>
+          </div>
+        </div>
+        <canvas class="noise-col noise-col--r" data-noise="device" aria-hidden="true"></canvas>
+      </div>
+      <div class="alpha container" data-reveal>
+        <label class="alpha__label" for="alpha">α · Speed ⟷ Reliability</label>
+        <div class="alpha__row">
+          <span class="alpha__end" aria-hidden="true">Speed</span>
+          <input type="range" id="alpha" class="range" min="0" max="1" step="0.05" value="0.5" aria-valuetext="α = 0.50">
+          <span class="alpha__end" aria-hidden="true">Reliability</span>
+          <output class="alpha__val" for="alpha" id="alpha-val">α = 0.50</output>
+        </div>
+        <p class="alpha__hint">Illustration: slide toward Speed and more tiles go to fast but flaky devices; toward Reliability and the trusted ones take over.</p>
+      </div>
+    </section>
+
+    <div class="hline" aria-hidden="true"></div>
+
+    <!-- 6.4 Built with only -->
+    <section class="built" aria-labelledby="built-title">
+      <div class="container">
+        <h2 class="built__label" id="built-title">BUILT WITH ONLY</h2>
+        <ul class="built__items" data-stagger="60">
+          <li data-reveal><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h4l2-5 4 10 2-5h4"/></svg>asyncio</li>
+          <li data-reveal><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>ssl</li>
+          <li data-reveal><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3"/></svg>socket</li>
+          <li data-reveal><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg>numpy</li>
+          <li data-reveal><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16H7zM12 4v2M12 8v2M12 12v2"/><rect x="10.5" y="15" width="3" height="3"/></svg>zlib</li>
+          <li data-reveal><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12 15h5"/></svg>Termux</li>
+        </ul>
+        <p class="built__cap" data-reveal>No networking framework. No web framework. The worker needs only Python and numpy.</p>
+      </div>
+    </section>
+
+    <div class="hline" aria-hidden="true"></div>
+
+    <!-- 6.5 Problem -->
+    <section class="sec" id="problem" aria-labelledby="problem-h">
+      <div class="container">
+        <header class="sec__head" data-stagger="90">
+          <p class="eyebrow" data-reveal>THE PROBLEM</p>
+          <h2 class="h2" id="problem-h" data-reveal data-glitch>Borrowing phones is the <em class="px">easy</em> part.</h2>
+          <p class="sec__sub" data-reveal>Everything after that is what makes it hard.</p>
+        </header>
+        <div class="cards4" data-stagger="90">
+          <article class="pcard" data-reveal>
+            <div class="pcard__art" data-iso="speed"></div>
+            <h3>Uneven speed</h3>
+            <p>An old phone can be several times slower than a new one. Give both the same work and everyone waits for the slowest.</p>
+          </article>
+          <article class="pcard" data-reveal>
+            <div class="pcard__art" data-iso="battery"></div>
+            <h3>Battery</h3>
+            <p>A phone at 12 % should not drain itself for your job.</p>
+          </article>
+          <article class="pcard" data-reveal>
+            <div class="pcard__art" data-iso="leave"></div>
+            <h3>They leave</h3>
+            <p>Wi-Fi drops, apps get killed, people walk away mid-task.</p>
+          </article>
+          <article class="pcard" data-reveal>
+            <div class="pcard__art" data-iso="lie"></div>
+            <h3>Some lie</h3>
+            <p>A buggy or malicious device can return a wrong result with a perfectly valid checksum.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <div class="hline" aria-hidden="true"></div>
+
+    <!-- 6.6 How it works -->
+    <section class="sec" id="how" aria-labelledby="how-h">
+      <div class="container">
+        <header class="sec__head" data-stagger="90">
+          <p class="eyebrow" data-reveal>HOW IT WORKS</p>
+          <h2 class="h2" id="how-h" data-reveal data-glitch>Five steps from one image to <em class="px">one</em> correct result.</h2>
+          <p class="sec__sub" data-reveal>Every tile goes through the same path, whatever the devices do.</p>
+        </header>
+        <div class="tabs" data-reveal>
+          <div class="tabs__list" role="tablist" aria-label="The five steps">
+            <span class="tabs__ind" aria-hidden="true"></span>
+            <button role="tab" id="tab-split" aria-controls="panel-split" aria-selected="true"><span class="tabs__n">01</span>Split</button>
+            <button role="tab" id="tab-estimate" aria-controls="panel-estimate" aria-selected="false" tabindex="-1"><span class="tabs__n">02</span>Estimate</button>
+            <button role="tab" id="tab-decide" aria-controls="panel-decide" aria-selected="false" tabindex="-1"><span class="tabs__n">03</span>Decide</button>
+            <button role="tab" id="tab-verify" aria-controls="panel-verify" aria-selected="false" tabindex="-1"><span class="tabs__n">04</span>Verify</button>
+            <button role="tab" id="tab-assemble" aria-controls="panel-assemble" aria-selected="false" tabindex="-1"><span class="tabs__n">05</span>Assemble</button>
+          </div>
+
+          <div class="tabs__panels">
+            <div class="tpanel" role="tabpanel" id="panel-split" aria-labelledby="tab-split" tabindex="0">
+              <div class="tpanel__text">
+                <h3>Split</h3>
+                <p>The image becomes a task graph: tiles first, then per-row statistics, then the final assembly. Each tile is blurred and then edge-detected, with a border of neighbouring pixels, so the joined result has no seams.</p>
+              </div>
+              <div class="mock mock--split" data-mock="split" aria-hidden="true">
+                <div class="split__img"><div class="split__grid"></div></div>
+                <svg class="split__graph" viewBox="0 0 220 200">
+                  <g class="sg-edges"></g><g class="sg-nodes"></g>
+                </svg>
+              </div>
+            </div>
+
+            <div class="tpanel" role="tabpanel" id="panel-estimate" aria-labelledby="tab-estimate" tabindex="0" hidden>
+              <div class="tpanel__text">
+                <h3>Estimate</h3>
+                <p>For every device the coordinator learns a reputation from what it really does, a failure rate λ, round-trip time, bandwidth and energy use. From these it predicts the finish time T and the chance of success R = rep · e<sup>−λT</sup>.</p>
+              </div>
+              <div class="mock mock--est" data-mock="estimate" aria-hidden="true"></div>
+            </div>
+
+            <div class="tpanel" role="tabpanel" id="panel-decide" aria-labelledby="tab-decide" tabindex="0" hidden>
+              <div class="tpanel__text">
+                <h3>Decide</h3>
+                <p>The tesar policy gives each chunk to the device with the lowest cost per tile: α · speed + (1 − α) · κ · (−ln R). If even the best device is too risky, extra copies go to others until the combined reliability reaches a target.</p>
+              </div>
+              <div class="mock mock--decide" data-mock="decide">
+                <p class="formula" aria-hidden="true"><span>cost</span> = <b class="f-a">α</b> · speed + (1 − <b class="f-a">α</b>) · κ · (−ln R)</p>
+                <div class="decide__ctl">
+                  <label for="alpha2">α</label>
+                  <input type="range" class="range" id="alpha2" min="0" max="1" step="0.05" value="0.5" aria-valuetext="α = 0.50">
+                  <output for="alpha2" id="alpha2-val">0.50</output>
+                </div>
+                <ol class="decide__bars" aria-label="Cost per tile by device, lowest first"></ol>
+                <p class="mock__note">Illustration with made-up device values.</p>
+              </div>
+            </div>
+
+            <div class="tpanel" role="tabpanel" id="panel-verify" aria-labelledby="tab-verify" tabindex="0" hidden>
+              <div class="tpanel__text">
+                <h3>Verify</h3>
+                <p>Results from new devices, and a sample of the rest, are recomputed on a trusted local worker. A mismatch is a strike. Two strikes mean quarantine, and everything that device produced that wasn't confirmed is computed again, along with everything built on it.</p>
+              </div>
+              <div class="mock mock--verify" data-mock="verify" aria-hidden="true">
+                <div class="vf__dev"><span class="dot" style="--c:#D55E00"></span>bad-phone<span class="vf__state"></span></div>
+                <div class="vf__tiles"></div>
+                <div class="vf__steps"><span class="chip" data-s="1">strike 1</span><span class="chip" data-s="2">strike 2</span><span class="chip chip--red" data-s="3">QUARANTINED</span></div>
+                <p class="vf__line"><span class="dot" style="--c:#64748B"></span>local (trusted) recomputes and compares</p>
+              </div>
+            </div>
+
+            <div class="tpanel" role="tabpanel" id="panel-assemble" aria-labelledby="tab-assemble" tabindex="0" hidden>
+              <div class="tpanel__text">
+                <h3>Assemble</h3>
+                <p>The tiles are joined and the output is compared byte for byte with a reference computed locally. A report records every measurement.</p>
+              </div>
+              <div class="mock mock--asm" data-mock="assemble" aria-hidden="true">
+                <p class="asm__ok">output correct ✓</p>
+                <div class="asm__file"><span>report.json</span><span class="tag">example</span></div>
+                <pre class="asm__code"><code></code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="hline" aria-hidden="true"></div>
+
+    <!-- 6.7 Features bento -->
+    <section class="sec" id="features" aria-labelledby="features-h">
+      <div class="container">
+        <header class="sec__head" data-stagger="90">
+          <p class="eyebrow" data-reveal>FEATURES</p>
+          <h2 class="h2" id="features-h" data-reveal data-glitch>Everything a <em class="px">borrowed</em> computer needs.</h2>
+          <p class="sec__sub" data-reveal>Security, recovery, trust and energy, built in from the first byte.</p>
+        </header>
+
+        <div class="bento" data-stagger="70">
+          <article class="bt bt--wide" data-reveal data-anim="tls">
+            <div class="bt__viz viz-tls" aria-hidden="true">
+              <div class="tls__end"><svg viewBox="0 0 48 48"><rect x="7" y="11" width="34" height="22" rx="2.5"/><path d="M3 37h42"/></svg><span>coordinator</span></div>
+              <div class="tls__wire"><span class="tls__pkt"></span><span class="tls__lbl"></span></div>
+              <div class="tls__end"><svg viewBox="0 0 48 48"><rect x="15" y="6" width="18" height="36" rx="3.5"/><path d="M21.5 37h5"/></svg><span>laptop-b</span></div>
+              <span class="tls__pin">pin=ok</span>
+            </div>
+            <h3>Pinned TLS and mutual authentication</h3>
+            <p>Each device's join code carries the coordinator's certificate fingerprint. Both sides prove they know a shared secret before any work moves. Join by QR code or file; revoke instantly.</p>
+          </article>
+
+          <article class="bt" data-reveal data-anim="recovery">
+            <div class="bt__viz viz-rec" aria-hidden="true">
+              <div class="rec__dev"><span class="rec__name">mid-phone</span><span class="badge rec__badge">ACTIVE</span></div>
+              <span class="rec__tile"></span>
+              <div class="rec__dev rec__dev--b"><span class="rec__name">fast-phone</span><span class="badge badge--ok">ACTIVE</span></div>
+            </div>
+            <h3>Failure recovery</h3>
+            <p>Heartbeats, per-attempt timeouts, retries and reconnects. A job never hangs.</p>
+          </article>
+
+          <article class="bt" data-reveal data-anim="energy">
+            <div class="bt__viz viz-energy" aria-hidden="true">
+              <div class="en__bat"><span class="en__lvl"></span><span class="en__floor"><i>20 %</i></span></div>
+              <div class="en__dev"><span class="dot" style="--c:#009E73"></span><span>slow-phone</span><span class="en__pct">64 %</span></div>
+              <span class="en__skip">skipped: low battery</span>
+            </div>
+            <h3>Energy budgets</h3>
+            <p>No work for a phone below 20 % battery unless it is charging, and an energy budget per device and job, measured from the phone's current and voltage.</p>
+          </article>
+
+          <article class="bt bt--wide bt--shot" data-reveal>
+            <div class="bt__viz viz-shot">
+              <img class="shot shot--light" src="./img/dashboard_light-960.webp" width="960" height="600" loading="lazy" decoding="async" alt="The TESAR-Live dashboard in light theme: a tile map coloured by device, worker cards and live metrics.">
+              <img class="shot shot--dark" src="./img/dashboard_dark-960.webp" width="960" height="600" loading="lazy" decoding="async" alt="The TESAR-Live dashboard in dark theme: a tile map coloured by device, worker cards and live metrics.">
+            </div>
+            <h3>Live dashboard</h3>
+            <p>Our own HTTP and WebSocket server: tile map, devices, metrics and events, live. Light and dark.</p>
+          </article>
+
+          <article class="bt" data-reveal data-anim="chunks">
+            <div class="bt__viz viz-chunks" aria-hidden="true">
+              <div class="ch__row"><span class="ch__q" style="--n:8;--c:#CC79A7"></span><span class="ch__to">laptop-b</span></div>
+              <div class="ch__row"><span class="ch__q" style="--n:4;--c:#0072B2"></span><span class="ch__to">fast-phone</span></div>
+              <div class="ch__row"><span class="ch__q" style="--n:1;--c:#009E73"></span><span class="ch__to">slow-phone</span></div>
+            </div>
+            <h3>Adaptive chunks</h3>
+            <p>Fast devices on good links get bigger chunks; slow ones get single tiles. 4.5× fewer messages in our tests.</p>
+          </article>
+
+          <article class="bt" data-reveal data-anim="milp">
+            <div class="bt__viz viz-milp" aria-hidden="true">
+              <div class="milp__row"><span>optimum (MILP)</span><i style="--w:.56"></i></div>
+              <div class="milp__row"><span>online rule</span><i style="--w:.84"></i></div>
+              <span class="milp__gap">gap 0–50 %</span>
+            </div>
+            <h3>Exact optimum to compare</h3>
+            <p>An offline MILP solver computes the best possible schedule, so we can measure how far the online rule is from it.</p>
+          </article>
+
+          <article class="bt" data-reveal data-anim="hardened">
+            <div class="bt__viz viz-hard" aria-hidden="true">
+              <span class="hd__frame">MDC?<b>4 GB</b></span>
+              <svg class="hd__shield" viewBox="0 0 40 48"><path d="M20 3l15 6v12c0 11-6.6 19.6-15 23C11.6 40.6 5 32 5 21V9z"/></svg>
+              <span class="hd__lbl">closed before reading</span>
+            </div>
+            <h3>Hardened inputs</h3>
+            <p>Every frame and field is checked against strict limits. Compressed payloads are unpacked with a size cap, and repeated failed logins from one address are slowed down.</p>
+          </article>
+
+          <article class="bt" data-reveal data-anim="broken">
+            <div class="bt__viz viz-flags" aria-hidden="true">
+              <code class="flag">--crash-after-s</code><code class="flag">--drop-prob</code><code class="flag">--slowdown</code>
+              <code class="flag">--net-delay-ms</code><code class="flag">--flaky-mean-s</code><code class="flag">--malicious-prob</code>
+            </div>
+            <h3>Built to be broken</h3>
+            <p>Every failure can be produced on purpose: workers that crash, freeze, drop results, run slow, sit on bad links or lie. A chaos script kills and freezes devices in the middle of a job.</p>
+          </article>
+
+          <article class="bt" data-reveal>
+            <div class="bt__viz viz-pkg" aria-hidden="true">
+              <div class="pkg__zip"><svg viewBox="0 0 40 48"><path d="M6 3h20l8 8v34H6z"/><path d="M26 3v8h8M17 8h3M17 13h3M17 18h3M17 23h3"/><rect x="15" y="28" width="7" height="7"/></svg><span>mdc-worker.zip</span></div>
+              <div class="pkg__chips"><code>SHA-256</code><code>--diag</code></div>
+            </div>
+            <h3>Diagnose and package</h3>
+            <p><code>--diag</code> on both sides explains why a device can't connect. The worker ships as a deterministic zip with its SHA-256, so every phone runs the same bytes.</p>
+          </article>
+
+          <article class="bt" data-reveal data-anim="gate">
+            <div class="bt__viz viz-gate" aria-hidden="true">
+              <div class="gate__cells"></div>
+              <p class="gate__meta"><span class="gate__n">0</span> / 17 · Python 3.11 · 3.12</p>
+            </div>
+            <h3>One quality gate</h3>
+            <p>One script runs 17 checks (formatting, lint, types, security analysis, dependency audit, tests, coverage) on Python 3.11 and 3.12 for every change.</p>
+          </article>
+
+          <div class="bt bt--stats" data-reveal>
+            <dl class="stats">
+              <div><dt>test cases</dt><dd data-count="2128">2,128</dd></div>
+              <div><dt>coverage</dt><dd data-count="95.7" data-suffix=" %">95.7 %</dd></div>
+              <div><dt>message types</dt><dd data-count="13">13</dd></div>
+              <div><dt>networking frameworks</dt><dd data-count="0">0</dd></div>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="hline" aria-hidden="true"></div>
+
+    <!-- 6.8 Getting started -->
+    <section class="sec" id="start" aria-labelledby="start-h">
+      <div class="container steps">
+        <div class="steps__left">
+          <div class="steps__sticky" data-stagger="90">
+            <p class="eyebrow" data-reveal>GET STARTED</p>
+            <h2 class="h2" id="start-h" data-reveal data-glitch>From one laptop to a <em class="px">device cloud</em> in three steps.</h2>
+            <p class="sec__sub" data-reveal>Try it on one laptop with five emulated devices, then add real phones and laptops.</p>
+            <div data-reveal>
+              <a class="btn-grad" href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR/releases/tag/v1.0.0" target="_blank" rel="noopener">
+                <span class="btn-grad__pill">Download worker v1.0.0 <svg aria-hidden="true"><use href="#i-arrow-circ"/></svg></span>
+              </a>
+            </div>
+          </div>
+        </div>
+        <div class="steps__right">
+        <div class="steps__track" aria-hidden="true"><span class="steps__fill"></span></div>
+        <ol class="steps__list">
+          <li class="step" data-step>
+            <p class="step__n"><span>01</span>Install and try</p>
+            <div class="code">
+              <div class="code__bar"><span class="win__dots" aria-hidden="true"><i></i><i></i><i></i></span><span>bash</span><button type="button" class="copy" data-copy>Copy</button></div>
+<pre><code>git clone https://github.com/mashfikuzzaman-2023415968-cell/TESAR.git &amp;&amp; cd TESAR
+python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install -r requirements-dev.txt
+python scripts/make_test_images.py
+python -m mdc.coordinator --run-job --wait-workers 5 --wait-timeout-s 120   <span class="cm"># terminal 1</span>
+python scripts/local_cluster.py configs/cluster_profiles/hetero5.yaml       <span class="cm"># terminal 2</span></code></pre>
+            </div>
+            <p class="step__note">Start the second command, then the third in another terminal. Five emulated devices join.</p>
+          </li>
+          <li class="step" data-step>
+            <p class="step__n"><span>02</span>Enroll a real device</p>
+            <div class="step__pair">
+              <div class="code">
+                <div class="code__bar"><span class="win__dots" aria-hidden="true"><i></i><i></i><i></i></span><span>laptop A</span><button type="button" class="copy" data-copy>Copy</button></div>
+<pre><code>python -m mdc.cli enroll --name laptop-b</code></pre>
+              </div>
+              <canvas class="qr" data-qr width="132" height="132" aria-hidden="true"></canvas>
+            </div>
+            <p class="step__note">This writes laptop-b.join. Copy it to the device by USB; it works like a password, so never send it by chat. For a phone, add <code>--qr</code> and scan the code in Termux instead.</p>
+          </li>
+          <li class="step" data-step>
+            <p class="step__n"><span>03</span>Run and watch</p>
+            <div class="code">
+              <div class="code__bar"><span class="win__dots" aria-hidden="true"><i></i><i></i><i></i></span><span>bash</span><button type="button" class="copy" data-copy>Copy</button></div>
+<pre><code><span class="cm"># on the laptop</span>
+python -m mdc.coordinator
+<span class="cm"># on the device</span>
+python -m mdc.worker --join-file laptop-b.join</code></pre>
+            </div>
+            <p class="step__note">The worker finds the coordinator by itself on the same Wi-Fi. Open the dashboard address from the banner and choose New job.</p>
+          </li>
+        </ol>
+        </div>
+      </div>
+    </section>
+
+    <div class="hline" aria-hidden="true"></div>
+
+    <!-- 6.9 Protocol -->
+    <section class="sec" id="protocol" aria-labelledby="protocol-h">
+      <div class="container proto">
+        <div class="proto__main">
+          <header class="sec__head sec__head--left" data-stagger="90">
+            <p class="eyebrow" data-reveal>THE PROTOCOL</p>
+            <h2 class="h2" id="protocol-h" data-reveal data-glitch>Our own protocol, <em class="px">byte</em> by byte.</h2>
+            <p class="sec__sub" data-reveal>Length-prefixed frames over TLS. The 12-byte prefix tells the reader exactly how much follows, so a message split across many TCP segments is put back together correctly.</p>
+          </header>
+          <div class="frame-dia" data-reveal>
+            <div class="frame-dia__row" role="group" aria-label="MDC1 frame layout; focus a field to read about it">
+              <button type="button" class="fbox" data-info="Magic. A wrong value closes the connection before anything else is read." style="--g:4"><code>MDC1</code><small>4 bytes</small></button>
+              <button type="button" class="fbox" data-info="Length of the JSON header." style="--g:4"><code>header_len</code><small>4 bytes, big-endian</small></button>
+              <button type="button" class="fbox" data-info="Length of the binary payload." style="--g:4"><code>payload_len</code><small>4 bytes, big-endian</small></button>
+              <button type="button" class="fbox fbox--var" data-info="UTF-8 JSON: message type, version and fields." style="--g:6"><code>header</code><small>header_len bytes</small></button>
+              <button type="button" class="fbox fbox--var" data-info="Raw bytes: an image tile, a probe, or nothing." style="--g:8"><code>payload</code><small>payload_len bytes</small></button>
+            </div>
+            <p class="frame-dia__info" id="frame-info" aria-live="polite">Hover or focus a field.</p>
+          </div>
+          <ul class="msgs" aria-label="The 13 message types" data-stagger="40">
+            <li data-reveal data-m="CHALLENGE">CHALLENGE</li><li data-reveal data-m="HELLO">HELLO</li><li data-reveal data-m="WELCOME">WELCOME</li>
+            <li data-reveal data-m="REJECT">REJECT</li><li data-reveal data-m="PING">PING</li><li data-reveal data-m="PONG">PONG</li>
+            <li data-reveal data-m="PROBE">PROBE</li><li data-reveal data-m="PROBE_ACK">PROBE_ACK</li><li data-reveal data-m="TASK_ASSIGN">TASK_ASSIGN</li>
+            <li data-reveal data-m="TASK_RESULT">TASK_RESULT</li><li data-reveal data-m="TASK_CANCEL">TASK_CANCEL</li><li data-reveal data-m="CONTROL">CONTROL</li>
+            <li data-reveal data-m="BYE">BYE</li>
+          </ul>
+        </div>
+        <div class="orbit" data-reveal aria-hidden="true">
+          <svg class="orbit__svg" viewBox="-260 -200 520 400"></svg>
+        </div>
+      </div>
+    </section>
+
+    <div class="hline" aria-hidden="true"></div>
+
+    <!-- 6.9b Architecture -->
+    <section class="sec" id="architecture" aria-labelledby="arch-h">
+      <div class="container">
+        <header class="sec__head" data-stagger="90">
+          <p class="eyebrow" data-reveal>ARCHITECTURE</p>
+          <h2 class="h2" id="arch-h" data-reveal data-glitch>One coordinator, <em class="px">many</em> devices.</h2>
+          <p class="sec__sub" data-reveal>Everything runs in one event loop on the laptop. Each device gets its own connection and task; the trusted local worker runs as a separate process over loopback.</p>
+        </header>
+        <div class="arch" data-reveal>
+          <div class="arch__scroll">
+            <svg class="arch__svg" viewBox="0 0 1170 600" role="group" aria-label="Architecture diagram. Focus a component to read what it does."></svg>
+          </div>
+          <p class="arch__info" id="arch-info" aria-live="polite"><b>Hover or focus a component.</b></p>
+          <dl class="arch__list"></dl>
+        </div>
+      </div>
+    </section>
+
+    <div class="hline" aria-hidden="true"></div>
+
+    <!-- 6.10 Results -->
+    <section class="sec" id="results" aria-labelledby="results-h">
+      <div class="container">
+        <header class="sec__head" data-stagger="90">
+          <p class="eyebrow" data-reveal>RESULTS</p>
+          <h2 class="h2" id="results-h" data-reveal data-glitch>What we <em class="px">measured</em>, including what didn't work.</h2>
+          <p class="sec__sub" data-reveal>245 runs on one laptop with emulated devices. Means with 95 % confidence intervals.</p>
+        </header>
+        <div class="res" data-stagger="80">
+          <article class="rc rc--e3" data-reveal>
+            <p class="rc__tag">E3</p>
+            <h3>When devices drop results</h3>
+            <div class="e3" id="e3"></div>
+            <p class="rc__cap">As drops rise, round_robin slows from 0.98 s to 14.25 s; tesar stays near 5 s. All 60 outputs were correct.</p>
+          </article>
+
+          <article class="rc rc--e5" data-reveal>
+            <p class="rc__tag">E5</p>
+            <h3>Two cheaters among six devices</h3>
+            <div class="seg" role="group" aria-label="Verification setting">
+              <button type="button" aria-pressed="true" data-e5="1">Default sampling</button>
+              <button type="button" aria-pressed="false" data-e5="10">Check every result</button>
+            </div>
+            <p class="e5__big"><span id="e5-num" aria-live="polite">1</span> / 10</p>
+            <p class="e5__lbl">jobs with a correct output</p>
+            <div class="e5__dots" aria-hidden="true"></div>
+            <p class="rc__cap">The default sampling rate is too low against two cheaters; checking everything catches them.</p>
+          </article>
+
+          <article class="rc rc--e4" data-reveal>
+            <p class="rc__tag">E4</p>
+            <h3>Adaptive chunks</h3>
+            <p class="rc__big" data-count="4.5" data-suffix="×">4.5×</p>
+            <p class="rc__cap">fewer messages, and 1.41 s instead of 2.96 s at 80 ms delay</p>
+          </article>
+
+          <article class="rc rc--e1" data-reveal>
+            <p class="rc__tag">E1</p>
+            <h3>On an unreliable cluster</h3>
+            <ul class="e1" aria-label="Job time by policy, seconds">
+              <li style="--v:16.3"><code>local</code><span class="e1__bar"><i></i></span><b>16.3 s</b></li>
+              <li style="--v:11.0"><code>round_robin</code><span class="e1__bar"><i></i></span><b>11.0 s</b></li>
+              <li style="--v:11.3"><code>fastest</code><span class="e1__bar"><i></i></span><b>11.3 s</b></li>
+              <li style="--v:11.6"><code>most_reliable</code><span class="e1__bar"><i></i></span><b>11.6 s</b></li>
+              <li style="--v:14.5" class="is-tesar"><code>tesar</code><span class="e1__bar"><i></i></span><b>14.5 s</b></li>
+            </ul>
+            <p class="rc__cap">With default settings tesar was not the fastest: its safety copies cost about 3.5 s.</p>
+          </article>
+
+          <aside class="rc rc--note" data-reveal>
+            <p class="rc__tag">What didn't work</p>
+            <p class="note__text">Replication cost time without clearly preventing failures, and the speed–reliability slider moved results less than expected. The gap to the exact optimum was 0–50 %.</p>
+            <a class="link-arrow" href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR/blob/main/docs/results/README.md" target="_blank" rel="noopener">All results <span aria-hidden="true">→</span></a>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <div class="hline" aria-hidden="true"></div>
+
+    <!-- 6.11 Comparison -->
+    <section class="sec" id="compare" aria-labelledby="compare-h">
+      <div class="container">
+        <header class="sec__head" data-stagger="90">
+          <p class="eyebrow" data-reveal>HOW POLICIES COMPARE</p>
+          <h2 class="h2" id="compare-h" data-reveal data-glitch>More than <em class="px">round robin</em>. More than fastest-first.</h2>
+        </header>
+        <div class="cmp" data-reveal>
+          <div class="cmp__scroll" tabindex="0" role="region" aria-label="Policy comparison table">
+            <table class="cmp__t">
+              <thead>
+                <tr><th scope="col"><span class="sr-only">Capability</span></th><th scope="col"><code>local</code></th><th scope="col"><code>round_robin</code></th><th scope="col"><code>fastest</code></th><th scope="col"><code>most_reliable</code></th><th scope="col" class="is-tesar"><code>tesar</code></th></tr>
+              </thead>
+              <tbody data-stagger="70">
+                <tr data-reveal><th scope="row">Uses other devices</th><td>—</td><td>✓</td><td>✓</td><td>✓</td><td class="is-tesar">✓</td></tr>
+                <tr data-reveal><th scope="row">Uses each device's measured speed</th><td>—</td><td>—</td><td>✓</td><td>ties only</td><td class="is-tesar">✓</td></tr>
+                <tr data-reveal><th scope="row">Uses each device's reliability</th><td>—</td><td>—</td><td>—</td><td>✓</td><td class="is-tesar">✓</td></tr>
+                <tr data-reveal><th scope="row">Safety copies up to a reliability target</th><td>—</td><td>—</td><td>—</td><td>—</td><td class="is-tesar">✓</td></tr>
+                <tr data-reveal><th scope="row">Speed vs reliability control (α)</th><td>—</td><td>—</td><td>—</td><td>—</td><td class="is-tesar">✓</td></tr>
+                <tr data-reveal class="cmp__shared"><td colspan="6">Recovery, verification and energy limits work under every policy.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="cmp__foot"><code>local</code> is the baseline: everything on the laptop. <code>tesar</code> with α = 1 behaves like <code>fastest</code>, with α = 0 like <code>most_reliable</code>.</p>
+          <p class="cmp__cap">Speed is measured, not guessed: each device is benchmarked and probed when it joins.</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="hline" aria-hidden="true"></div>
+
+    <!-- 6.12 FAQ -->
+    <section class="sec" id="faq" aria-labelledby="faq-h">
+      <div class="container faq">
+        <header class="sec__head sec__head--left" data-stagger="90">
+          <p class="eyebrow" data-reveal>FAQ</p>
+          <h2 class="h2" id="faq-h" data-reveal data-glitch>Questions, <em class="px">answered</em>.</h2>
+        </header>
+        <div class="acc" data-stagger="60">
+          <div class="acc__item" data-reveal>
+            <h3><button type="button" class="acc__btn" aria-expanded="false" aria-controls="faq-1" id="faq-1-b">Is this real networking or a simulation?<span class="acc__icon" aria-hidden="true"></span></button></h3>
+            <div class="acc__panel" id="faq-1" role="region" aria-labelledby="faq-1-b"><div><p>Real. Devices talk to the coordinator over TLS sockets with our own protocol, written on the Python standard library. Faulty devices are emulated in tests, but the network code is the same.</p></div></div>
+          </div>
+          <div class="acc__item" data-reveal>
+            <h3><button type="button" class="acc__btn" aria-expanded="false" aria-controls="faq-2" id="faq-2-b">Do phones need root?<span class="acc__icon" aria-hidden="true"></span></button></h3>
+            <div class="acc__panel" id="faq-2" role="region" aria-labelledby="faq-2-b"><div><p>No. The worker runs in Termux on Android as a normal app user.</p></div></div>
+          </div>
+          <div class="acc__item" data-reveal>
+            <h3><button type="button" class="acc__btn" aria-expanded="false" aria-controls="faq-3" id="faq-3-b">What happens if a phone returns a wrong result?<span class="acc__icon" aria-hidden="true"></span></button></h3>
+            <div class="acc__panel" id="faq-3" role="region" aria-labelledby="faq-3-b"><div><p>New devices are always checked, and others are sampled. A device caught twice is quarantined, and its unconfirmed work is computed again.</p></div></div>
+          </div>
+          <div class="acc__item" data-reveal>
+            <h3><button type="button" class="acc__btn" aria-expanded="false" aria-controls="faq-4" id="faq-4-b">Can it run over the internet?<span class="acc__icon" aria-hidden="true"></span></button></h3>
+            <div class="acc__panel" id="faq-4" role="region" aria-labelledby="faq-4-b"><div><p>It is built for a local network: one Wi-Fi or hotspot. Devices find the coordinator by UDP broadcast, or you give its address.</p></div></div>
+          </div>
+          <div class="acc__item" data-reveal>
+            <h3><button type="button" class="acc__btn" aria-expanded="false" aria-controls="faq-5" id="faq-5-b">Has it been tested on real phones?<span class="acc__icon" aria-hidden="true"></span></button></h3>
+            <div class="acc__panel" id="faq-5" role="region" aria-labelledby="faq-5-b"><div><p>It is designed and packaged for Android via Termux. The session on real phones is planned; all measurements so far come from emulated devices on one laptop.</p></div></div>
+          </div>
+          <div class="acc__item" data-reveal>
+            <h3><button type="button" class="acc__btn" aria-expanded="false" aria-controls="faq-6" id="faq-6-b">Which paper is it based on?<span class="acc__icon" aria-hidden="true"></span></button></h3>
+            <div class="acc__panel" id="faq-6" role="region" aria-labelledby="faq-6-b"><div><p>Saha et al., ‘Tradeoff between execution speedup and reliability for compute-intensive code offloading in mobile device cloud’, Multimedia Systems, 2019. The formulas here are our own implementation of that idea.</p></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="hline" aria-hidden="true"></div>
+
+    <!-- 6.13 Research and team -->
+    <section class="sec sec--tight" id="about" aria-label="Research basis and team">
+      <div class="container about" data-stagger="100">
+        <article class="acard acard--paper" data-reveal>
+          <canvas class="acard__dither" data-dither aria-hidden="true"></canvas>
+          <div class="acard__body">
+            <p class="eyebrow">RESEARCH BASIS</p>
+            <p class="cite">S. Saha, M. A. Habib, T. Adhikary, M. A. Razzaque, M. M. Rahman, “Tradeoff between execution speedup and reliability for compute-intensive code offloading in mobile device cloud”, <i>Multimedia Systems</i> 25, 577–589 (2019). DOI <a href="https://doi.org/10.1007/s00530-017-0563-8" target="_blank" rel="noopener">10.1007/s00530-017-0563-8</a></p>
+            <p class="acard__text">TESAR weighs execution speed-up against reliability, based on each device's reputation, within energy limits. This project turns that idea into a running system.</p>
+          </div>
+        </article>
+        <article class="acard" data-reveal>
+          <div class="acard__body">
+            <p class="eyebrow">BUILT BY</p>
+            <dl class="team">
+              <div><dt><span class="team__px" style="--c:#0072B2" aria-hidden="true"></span>Taeen</dt><dd>Protocol and security, worker, coordinator, failure recovery, network estimates, reputation</dd></div>
+              <div><dt><span class="team__px" style="--c:#E69F00" aria-hidden="true"></span>Sara</dt><dd>Energy model, TESAR policies and optimum, verification, dashboard, phone deployment, experiments</dd></div>
+            </dl>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <div class="hline" aria-hidden="true"></div>
+
+    <!-- 6.13b Documentation -->
+    <section class="sec" id="docs" aria-labelledby="docs-h">
+      <div class="container">
+        <header class="sec__head" data-stagger="90">
+          <p class="eyebrow" data-reveal>DOCUMENTATION</p>
+          <h2 class="h2" id="docs-h" data-reveal data-glitch>Every detail is <em class="px">written down</em>.</h2>
+        </header>
+        <ul class="docs" data-stagger="50">
+          <li data-reveal><a href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR/blob/main/docs/USAGE.md" target="_blank" rel="noopener"><b>Usage</b><span>Every command and option</span><code>docs/USAGE.md</code><i aria-hidden="true">→</i></a></li>
+          <li data-reveal><a href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener"><b>Architecture</b><span>Components, state machines, one task's journey</span><code>docs/ARCHITECTURE.md</code><i aria-hidden="true">→</i></a></li>
+          <li data-reveal><a href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR/blob/main/docs/PROTOCOL.md" target="_blank" rel="noopener"><b>Protocol</b><span>Frames and all 13 messages</span><code>docs/PROTOCOL.md</code><i aria-hidden="true">→</i></a></li>
+          <li data-reveal><a href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR/blob/main/docs/SECURITY_DESIGN.md" target="_blank" rel="noopener"><b>Security design</b><span>Threats, defences and remaining risks</span><code>docs/SECURITY_DESIGN.md</code><i aria-hidden="true">→</i></a></li>
+          <li data-reveal><a href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR/blob/main/docs/DEPLOYMENT_TERMUX.md" target="_blank" rel="noopener"><b>Phones (Termux)</b><span>Install, enroll by QR, battery, troubleshooting</span><code>docs/DEPLOYMENT_TERMUX.md</code><i aria-hidden="true">→</i></a></li>
+          <li data-reveal><a href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR/blob/main/docs/EXPERIMENTS.md" target="_blank" rel="noopener"><b>Experiments</b><span>Questions and hypotheses written before the runs</span><code>docs/EXPERIMENTS.md</code><i aria-hidden="true">→</i></a></li>
+          <li data-reveal><a href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR/blob/main/docs/results/README.md" target="_blank" rel="noopener"><b>Results</b><span>All measurements and their limits</span><code>docs/results/README.md</code><i aria-hidden="true">→</i></a></li>
+          <li data-reveal><a href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR/blob/main/docs/TESAR_ALIGNMENT.md" target="_blank" rel="noopener"><b>TESAR and the paper</b><span>How the formulas relate to the paper</span><code>docs/TESAR_ALIGNMENT.md</code><i aria-hidden="true">→</i></a></li>
+          <li data-reveal><a href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR/blob/main/docs/TESTING.md" target="_blank" rel="noopener"><b>Testing</b><span>Test suites and the quality gate</span><code>docs/TESTING.md</code><i aria-hidden="true">→</i></a></li>
+        </ul>
+      </div>
+    </section>
+
+    <div class="hline" aria-hidden="true"></div>
+
+    <!-- 6.14 Final call to action -->
+    <section class="sec cta" id="try" aria-labelledby="cta-h">
+      <div class="container">
+        <header class="sec__head" data-stagger="90">
+          <p class="eyebrow" data-reveal>TRY IT</p>
+          <h2 class="h2" id="cta-h" data-reveal data-glitch>Your idle phones are already a <em class="px">cluster</em>.</h2>
+          <p class="sec__sub" data-reveal>Clone it, run three commands, and watch five devices share a job on your laptop.</p>
+          <div class="hero__ctas" data-reveal>
+            <a class="btn-grad" href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR" target="_blank" rel="noopener"><span class="btn-grad__pill">Get the code <svg aria-hidden="true"><use href="#i-arrow-circ"/></svg></span></a>
+            <a class="btn-ghost" href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR/releases/tag/v1.0.0" target="_blank" rel="noopener">Download worker v1.0.0</a>
+          </div>
+        </header>
+        <div class="cta__panel" data-reveal>
+          <canvas class="cta__noise" data-noise="gradient" aria-hidden="true"></canvas>
+          <div class="win win--cta" data-rim>
+            <div class="win__notch" aria-hidden="true"></div>
+            <div class="win__rim" aria-hidden="true"></div>
+            <div class="win__bar"><span class="win__dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="win__title">127.0.0.1:8080 · TESAR-Live dashboard</span></div>
+            <div class="win__shot">
+              <img class="shot shot--light" src="./img/dashboard_light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The TESAR-Live dashboard during a job, light theme.">
+              <img class="shot shot--dark" src="./img/dashboard_dark.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The TESAR-Live dashboard during a job, dark theme.">
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="foot">
+    <div class="hline" aria-hidden="true"></div>
+    <div class="container foot__grid">
+      <div class="foot__brand">
+        <a class="logo" href="#top" aria-label="TESAR-Live, back to top">
+          <svg class="logo__mark" viewBox="0 0 20 20" aria-hidden="true">
+            <rect x="0" y="0" width="5.6" height="5.6"/><rect x="7.2" y="0" width="5.6" height="5.6"/><rect x="14.4" y="0" width="5.6" height="5.6"/>
+            <rect x="0" y="7.2" width="5.6" height="5.6"/><rect x="7.2" y="7.2" width="5.6" height="5.6" class="logo__on"/><rect x="14.4" y="7.2" width="5.6" height="5.6"/>
+            <rect x="0" y="14.4" width="5.6" height="5.6"/><rect x="7.2" y="14.4" width="5.6" height="5.6"/><rect x="14.4" y="14.4" width="5.6" height="5.6"/>
+          </svg>
+          <span class="logo__word">TESAR-Live</span>
+        </a>
+        <p>Reliability-aware compute offloading in a mobile device cloud, over real sockets.</p>
+      </div>
+      <nav class="foot__col" aria-label="Project">
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR/releases/tag/v1.0.0" target="_blank" rel="noopener">Release v1.0.0</a></li>
+          <li><a href="https://github.com/mashfikuzzaman-2023415968-cell/TESAR/tree/main/docs" target="_blank" rel="noopener">Documentation</a></li>
+          <li><a href="#results">Results</a></li>
+        </ul>
+      </nav>
+      <nav class="foot__col" aria-label="Learn">
+        <h2>Learn</h2>
+        <ul>
+          <li><a href="#how">How it works</a></li>
+          <li><a href="#protocol">Protocol</a></li>
+          <li><a href="#faq">FAQ</a></li>
+        </ul>
+      </nav>
+      <div class="foot__col">
+        <h2>Paper</h2>
+        <ul><li><a href="https://doi.org/10.1007/s00530-017-0563-8" target="_blank" rel="noopener">Saha et al., 2019</a></li></ul>
+      </div>
+    </div>
+    <div class="container foot__bottom">
+      <p>© 2026 Taeen and Sara · MIT licence</p>
+      <button type="button" class="icon-btn" data-theme-toggle aria-label="Theme: System" title="Theme: System">
+        <svg class="ti ti--system" aria-hidden="true"><use href="#i-monitor"/></svg>
+        <svg class="ti ti--light" aria-hidden="true"><use href="#i-sun"/></svg>
+        <svg class="ti ti--dark" aria-hidden="true"><use href="#i-moon"/></svg>
+      </button>
+    </div>
+  </footer>
+</body>
+</html>
