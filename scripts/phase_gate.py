@@ -954,9 +954,13 @@ def check_p6(gate: Gate) -> str:
     import local_cluster  # noqa: PLC0415
 
     profile = local_cluster.load_profile(ROOT / "configs" / "cluster_profiles" / "hetero5.yaml")
+    # Seeded like local_cluster.py (seed 1 + index): unseeded, a lucky dropper could end near 0.9.
     flags = [
-        [*(["--lab-mode"] if profile.lab_mode else []), "--slots", str(w.slots), *w.args]
-        for w in profile.workers
+        [
+            *(["--lab-mode"] if profile.lab_mode else []),
+            *("--slots", str(w.slots), "--seed", str(i), *w.args),
+        ]
+        for i, w in enumerate(profile.workers, 1)
     ]
     run = _cli_job(flags, ["scheduler.policy=fastest", "job.base_tile=64"])
     probed = {e["worker_id"] for e in run.events if e["type"] == "probe_done"}
@@ -1001,9 +1005,13 @@ def check_p7(gate: Gate) -> str:
     )
     if tuple(w.name for w in profile.workers) != P7_PROFILE_ORDER:
         raise StepFailed("hetero_faulty6 worker order changed; update P7_PROFILE_ORDER")
+    # Seeded like local_cluster.py (seed 1 + index): unseeded, a lucky dropper could end near 0.9.
     flags = [
-        [*(["--lab-mode"] if profile.lab_mode else []), "--slots", str(w.slots), *w.args]
-        for w in profile.workers
+        [
+            *(["--lab-mode"] if profile.lab_mode else []),
+            *("--slots", str(w.slots), "--seed", str(i), *w.args),
+        ]
+        for i, w in enumerate(profile.workers, 1)
     ]
     run = _cli_job(
         flags,
@@ -1050,9 +1058,13 @@ def check_p8(gate: Gate) -> str:
     import local_cluster  # noqa: PLC0415
 
     profile = local_cluster.load_profile(ROOT / "configs" / "cluster_profiles" / "hetero5.yaml")
+    # Seeded like local_cluster.py (seed 1 + index): unseeded, a lucky dropper could end near 0.9.
     flags = [
-        [*(["--lab-mode"] if profile.lab_mode else []), "--slots", str(w.slots), *w.args]
-        for w in profile.workers
+        [
+            *(["--lab-mode"] if profile.lab_mode else []),
+            *("--slots", str(w.slots), "--seed", str(i), *w.args),
+        ]
+        for i, w in enumerate(profile.workers, 1)
     ]
     flags.extend(list(extra) for extra in P8_EXTRA_WORKERS)
     low_name, plugged_name = f"gate-w{len(flags) - 1}", f"gate-w{len(flags)}"
@@ -1098,9 +1110,13 @@ def check_p9(gate: Gate) -> str:
     import local_cluster  # noqa: PLC0415
 
     profile = local_cluster.load_profile(ROOT / "configs" / "cluster_profiles" / "hetero5.yaml")
+    # Seeded like local_cluster.py (seed 1 + index): unseeded, a lucky dropper could end near 0.9.
     flags = [
-        [*(["--lab-mode"] if profile.lab_mode else []), "--slots", str(w.slots), *w.args]
-        for w in profile.workers
+        [
+            *(["--lab-mode"] if profile.lab_mode else []),
+            *("--slots", str(w.slots), "--seed", str(i), *w.args),
+        ]
+        for i, w in enumerate(profile.workers, 1)
     ]
     run = _cli_job(flags, ["scheduler.policy=tesar", "job.base_tile=64"])
     sent = [e for e in run.events if e["type"] == "attempt_sent"]
@@ -1147,9 +1163,13 @@ def check_p10(gate: Gate) -> str:
 
     path = ROOT / "configs" / "cluster_profiles" / "hetero_malicious6.yaml"
     profile = local_cluster.load_profile(path)
+    # Seeded like local_cluster.py (seed 1 + index): unseeded, a lucky dropper could end near 0.9.
     flags = [
-        [*(["--lab-mode"] if profile.lab_mode else []), "--slots", str(w.slots), *w.args]
-        for w in profile.workers
+        [
+            *(["--lab-mode"] if profile.lab_mode else []),
+            *("--slots", str(w.slots), "--seed", str(i), *w.args),
+        ]
+        for i, w in enumerate(profile.workers, 1)
     ]
     run = _cli_job(
         flags,

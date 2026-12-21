@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "TESAR-Live: reliability-aware compute offloading in a mobile device cloud"
+type: software
+authors:
+  - name: "Mashfikuzzaman Taeen"
+  - name: "Sara"
+license: MIT
+repository-code: "https://github.com/mashfikuzzaman-2023415968-cell/TESAR"
+date-released: "2026-12-21"
+keywords: [computation-offloading, mobile-cloud, fault-tolerance, scheduling, reputation-system, tls]
+references:
+  - type: article
+    title: "Tradeoff between execution speedup and reliability for compute-intensive code offloading in mobile device cloud"
+    authors:
+      - name: "S. Saha"
+      - name: "M. A. Habib"
+      - name: "T. Adhikary"
+      - name: "M. A. Razzaque"
+      - name: "M. M. Rahman"
+    journal: "Multimedia Systems"
+    volume: 25
+    start: 577
+    end: 589
+    year: 2019
+    doi: "10.1007/s00530-017-0563-8"

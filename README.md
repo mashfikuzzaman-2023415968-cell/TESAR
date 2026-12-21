@@ -1,16 +1,81 @@
+<div align="center">
+
 # TESAR-Live
 
 **Reliability-aware compute offloading in a mobile device cloud, over real sockets.**
 
+[![gate](https://github.com/mashfikuzzaman-2023415968-cell/TESAR/actions/workflows/ci.yml/badge.svg)](https://github.com/mashfikuzzaman-2023415968-cell/TESAR/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-green)
+![Tests](https://img.shields.io/badge/tests-2100%2B%20passing-brightgreen)
+![Networking](https://img.shields.io/badge/networking-stdlib%20sockets%20only-informational)
+![Security](https://img.shields.io/badge/TLS-pinned%20%2B%20mutual%20auth-blue)
+![Worker](https://img.shields.io/badge/worker-stdlib%20%2B%20numpy-orange)
+
+![Dashboard during a job: tiles coloured by the device that computed them, hatched tiles still running](docs/images/dashboard_running.png)
+
+</div>
+
 A laptop (the *coordinator*) splits a heavy image job into tiles and sends them to nearby devices
 (*workers*: Android phones through Termux, other laptops). Workers may crash, freeze, leave the
 Wi-Fi, run low on battery or even return wrong results. The coordinator notices, gives the work to
-someone else and still assembles the output.
+someone else and still assembles the output, then checks it byte for byte against a local
+reference.
 
 All networking is our own code on the Python standard library: a binary protocol over TLS, UDP
 discovery, and an HTTP and WebSocket server for the live dashboard.
 
-![Dashboard, light theme](docs/images/dashboard_light.png)
+---
+
+## Contents
+
+- [Why](#why)
+- [How it works](#how-it-works)
+- [Quick start (one laptop)](#quick-start-one-laptop)
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Lab requirements](#lab-requirements)
+- [Two laptops](#two-laptops) · [Phones](#phones)
+- [What the consoles show](#what-the-consoles-show)
+- [Results](#results)
+- [Architecture](#architecture) · [Repository map](#repository-map)
+- [Tests, gate and experiments](#tests-gate-and-experiments)
+- [Documentation](#documentation)
+- [Roadmap](#roadmap)
+- [Research basis](#research-basis) · [Team](#team) · [AI assistance](#ai-assistance) · [Licence](#licence)
+
+## Why
+
+Most people have one busy computer and several idle phones within reach. Using those phones as
+extra compute sounds easy until four kinds of mess show up:
+
+| Problem | What TESAR-Live does |
+|---|---|
+| **Uneven speed:** an old phone is several times slower than a new one | Measures each device's round-trip time, bandwidth and compute speed, and sizes the work it gets (adaptive chunks) |
+| **Battery:** a phone at 12 % should not drain itself for you | A battery floor and an energy budget per device and job that every policy obeys |
+| **They leave:** Wi-Fi drops, apps get killed | Heartbeats, timeouts, retries, reconnects, replicas and a trusted local worker as the last resort. A job never hangs. |
+| **Some lie:** a buggy or malicious device returns plausible wrong results with valid checksums | Re-execution of sampled results, strikes, quarantine, and recomputation of everything the liar produced |
+
+## How it works
+
+1. **Split.** The image becomes a task graph: tiles, then per-row statistics, then the final
+   assembly.
+2. **Estimate.** For every device the coordinator keeps a reputation learned from what the device
+   really does, a failure rate λ, network estimates and an energy model. Together they predict, for
+   each device and chunk of tiles, the finish time `T` and the chance of success
+   `R = rep · e^(−λT)`.
+3. **Decide.** The `tesar` policy gives each chunk to the device with the lowest cost per tile,
+   `α · speed + (1 − α) · κ · (−ln R)`. α is the slider: 1 means only speed, 0 means only
+   reliability. If even the best device is too risky, extra copies go to other devices until the
+   combined reliability reaches a target.
+4. **Verify.** Results from new devices, and a sample of the rest, are recomputed on the trusted
+   local worker. A mismatch is a strike; two strikes put the device in quarantine, and everything
+   it produced that was not yet confirmed is recomputed, together with everything built on it.
+5. **Assemble.** The output is compared byte for byte with a reference computed locally, and a
+   `report.json` records every measurement.
+
+The design in detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How the formulas relate to the
+paper: [docs/TESAR_ALIGNMENT.md](docs/TESAR_ALIGNMENT.md).
 
 ## Quick start (one laptop)
 
@@ -43,35 +108,58 @@ This first job is tiny, so sending it away does not pay off yet (a speedup below
 does, open the dashboard: its address and the file with the login token are in the banner. Choose
 **New job** and set blur iterations to 64. Ctrl+C stops each terminal.
 
-## Research basis
-
-> S. Saha, M. A. Habib, T. Adhikary, M. A. Razzaque, M. M. Rahman, "Tradeoff between execution
-> speedup and reliability for compute-intensive code offloading in mobile device cloud,"
-> *Multimedia Systems* 25, 577–589 (2019), DOI 10.1007/s00530-017-0563-8.
-
-TESAR is about choosing *which* nearby device should run each piece of a program. The fastest device
-may be one that often fails, so TESAR weighs speed-up against reliability, based on each device's
-reputation, and keeps each device's energy use within limits. This project implements that idea as a
-running system: a cost per tile with a slider α (1 = only speed, 0 = only reliability), a reputation
-learned from what each device really does, an energy budget per device and job, and an exact offline
-optimum to compare with. The formulas are our own; how they relate to the paper, and what is
-still open, is in [docs/TESAR_ALIGNMENT.md](docs/TESAR_ALIGNMENT.md).
-
 ## Features
 
-- **Scheduling:** five policies (`local`, `round_robin`, `fastest`, `most_reliable`, `tesar`),
-  chunk sizes that adapt to each link, replicas for unreliable devices.
-- **Failure recovery:** heartbeats, timeouts, retries, reconnects, a trusted local worker as the last
-  resort.
-- **Wrong results:** results are re-checked by sampling; a device caught twice is quarantined and
-  its unverified work redone.
-- **Energy:** a battery floor and an energy budget per device and job.
-- **Security:** TLS with a pinned certificate, mutual authentication, enrollment by QR code or
-  file, strict input checks, rate limits.
-- **Visibility:** timestamped console lines on every machine, a live dashboard, a report per run.
+**Networking and security**
+- Length-prefixed binary protocol (`MDC1`, 13 message types) over asyncio TCP, TLS 1.2+ with the
+  coordinator's certificate **pinned** in every join code, and **mutual HMAC authentication**
+- Enrollment per device by QR code or file, instant revocation, secret rotation
+- Discovery by UDP broadcast and multicast, or a direct `--coordinator HOST:PORT`
+- Strict input validation, size limits, decompression guards, rate limits per address
 
-What we measured, including what did not work as hoped, is in
-[docs/results/README.md](docs/results/README.md).
+**Scheduling**
+- Five policies: `local`, `round_robin`, `fastest`, `most_reliable` and **`tesar`**
+- Chunk sizes that adapt to each device and link; replicas up to a reliability target
+- An exact offline optimum (MILP, PuLP + HiGHS) to measure how far the online rule is from it
+
+**Failures and trust**
+- Heartbeats (ACTIVE → SUSPECT → DEAD), timeouts per attempt, late results, retries, reconnects
+- Result verification with probation, sampling, tie-breaks, strikes and permanent quarantine
+- Recomputation of a quarantined device's unconfirmed work and of everything derived from it
+- Colluding devices that agree on the same wrong answer are caught together
+
+**Energy**
+- `E = p_compute · t_compute + p_tx · t_transfer`, a budget per device and job, a battery floor
+- Energy measured from the phone's current and voltage, and a calibration command for real runs
+
+**Live dashboard**
+- Our own HTTP/1.1 and WebSocket server (RFC 6455), no web framework
+- A tile map coloured by device, worker cards and table, live metrics, a filterable event log,
+  the result with downloads; light and dark themes; keyboard accessible
+- Token login, sessions, CSRF protection, Host and Origin checks, a strict Content Security Policy;
+  works offline
+
+**Engineering**
+- More than 2,100 tests: unit, property and fuzz, security, integration, end to end with real processes,
+  performance, and a soak test of 40 jobs with failing devices
+- One gate script for formatting, lint, types, static security analysis, a forbidden-pattern
+  scan, dependency audit, coverage thresholds per module and the tests; CI runs it on 3.11 and 3.12
+- A reproducible worker package: deterministic zip with SHA-256, scanned for secrets
+
+## Screenshots
+
+**Catching liars.** `bad-phone` and `sneaky-phone` (profile `hetero_malicious6`) return wrong
+results with valid checksums. Here every result was re-checked (`verification.base_prob=1.0`):
+`bad-phone` was caught twice, quarantined, and its unconfirmed tiles were recomputed by others. The
+output is still correct.
+
+![A device quarantined for wrong results; the output is still correct](docs/images/dashboard_quarantine.png)
+
+**Light and dark.** The dashboard follows the system theme or its own switch.
+
+| Light | Dark |
+|---|---|
+| ![Dashboard, light theme](docs/images/dashboard_light.png) | ![Dashboard, dark theme](docs/images/dashboard_dark.png) |
 
 ## Lab requirements
 
@@ -135,9 +223,18 @@ Worker:
 2026-12-21 14:14:10.508  NET  worker:fast-phone  →  127.0.0.1:50110        TASK_RESULT   attempt=att_7382e38099bcd4fc status=ok …
 ```
 
-The dashboard follows the system theme or its own switch:
+## Results
 
-![Dashboard, dark theme](docs/images/dashboard_dark.png)
+Six experiments on one laptop, 245 runs, means with 95 % confidence intervals. As devices drop more
+results, `round_robin` slows from 1.0 s to 14.3 s while `tesar` stays near 5 s; every one of the 60
+outputs was correct.
+
+![E3: job time as the drop probability grows, one line per policy](docs/results/e3_failure_sweep/e3_makespan_vs_failures.png)
+
+What did not work as hoped is reported too: on a reliable cluster `tesar` pays for replicas nobody
+needs, and the default sampling rate does not stop two cheaters. All results and their honest
+reading: [docs/results/README.md](docs/results/README.md); the design of the experiments:
+[docs/EXPERIMENTS.md](docs/EXPERIMENTS.md).
 
 ## Architecture
 
@@ -166,8 +263,9 @@ Details, state machines and one task's full journey: [docs/ARCHITECTURE.md](docs
 | `mdc/worker/` | The worker; needs only Python and numpy |
 | `mdc/coordinator/` | Server, scheduler, policies, failure detection, verification, estimates |
 | `mdc/dashboard/` | HTTP and WebSocket server, web page |
+| `configs/` | Default configuration, cluster profiles, experiment definitions |
 | `scripts/` | Phase gate, checks, local cluster, fault injection, worker package |
-| `experiments/`, `configs/experiments/` | Experiment runner, figures, definitions |
+| `experiments/` | Experiment runner and figures |
 | `tests/` | Unit, property, integration, end-to-end, security and soak tests |
 | `docs/` | See below |
 
@@ -188,10 +286,36 @@ python experiments/plots.py runs/e1_baselines
 | [USAGE](docs/USAGE.md) | Every command and option |
 | [ARCHITECTURE](docs/ARCHITECTURE.md), [PROTOCOL](docs/PROTOCOL.md) | How it works |
 | [SECURITY](SECURITY.md), [SECURITY_DESIGN](docs/SECURITY_DESIGN.md) | Protections and remaining risks |
+| [DEPLOYMENT_TERMUX](docs/DEPLOYMENT_TERMUX.md) | Workers on Android phones, network troubleshooting |
 | [EXPERIMENTS](docs/EXPERIMENTS.md), [results](docs/results/README.md) | Questions and measurements |
+| [TESAR_ALIGNMENT](docs/TESAR_ALIGNMENT.md) | The scheduling model and the paper |
 | [MANUAL_TEST_PLAN](docs/MANUAL_TEST_PLAN.md), [DEMO_SCRIPT](docs/DEMO_SCRIPT.md), [VIVA_NOTES](docs/VIVA_NOTES.md) | Final tests and presentation |
 | [TESTING](docs/TESTING.md), [PROGRESS](PROGRESS.md), [DECISIONS](DECISIONS.md), [OBSERVATIONS](OBSERVATIONS.md) | How it was built and checked |
 | [TESAR_BUILD_SPEC](TESAR_BUILD_SPEC.md) | The specification |
+
+## Roadmap
+
+- The final session on real Android phones ([docs/MANUAL_TEST_PLAN.md](docs/MANUAL_TEST_PLAN.md)),
+  and energy constants calibrated from real battery measurements
+- Replicas only after a new device has passed its probation checks, so that unknown devices do not
+  slow the first job down (see the E1 results)
+- Persistent job state, so a job survives a coordinator restart
+- More task types behind a versioned interface
+- A native Android worker app in place of Termux
+
+## Research basis
+
+> S. Saha, M. A. Habib, T. Adhikary, M. A. Razzaque, M. M. Rahman, "Tradeoff between execution
+> speedup and reliability for compute-intensive code offloading in mobile device cloud,"
+> *Multimedia Systems* 25, 577–589 (2019), DOI 10.1007/s00530-017-0563-8.
+
+TESAR is about choosing *which* nearby device should run each piece of a program. The fastest device
+may be one that often fails, so TESAR weighs speed-up against reliability, based on each device's
+reputation, and keeps each device's energy use within limits. This project implements that idea as a
+running system: a cost per tile with a slider α (1 = only speed, 0 = only reliability), a reputation
+learned from what each device really does, an energy budget per device and job, and an exact offline
+optimum to compare with. The formulas are our own; how they relate to the paper, and what is
+still open, is in [docs/TESAR_ALIGNMENT.md](docs/TESAR_ALIGNMENT.md).
 
 ## Team
 
