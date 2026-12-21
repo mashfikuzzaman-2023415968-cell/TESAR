@@ -287,6 +287,8 @@ class _ColorFormatter(logging.Formatter):
 
 
 class _PlainFormatter(logging.Formatter):
+    """Write the finished line only: a NET line already carries its own timestamp."""
+
     def format(self, record: logging.LogRecord) -> str:
         return record.getMessage()
 

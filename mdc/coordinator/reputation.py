@@ -76,6 +76,8 @@ def battery_eligible(battery: dict[str, Any], min_pct: float) -> bool:
 
 @dataclass
 class _Record:
+    """One worker's Beta counts (``s``, ``f``) and failure-rate averages."""
+
     s: float
     f: float
     successes: int = 0

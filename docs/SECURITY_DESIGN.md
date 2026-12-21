@@ -408,13 +408,26 @@ it is an administrative surface. It is served by our own HTTP/1.1 and WebSocket 
 * **Revocation of a lost phone** (`cli revoke`) closes its session at once (Phase 4); the guide
   names it in the steps and in the checklist.
 
-## Controls still to come (spec S.12)
+## Phase 14: final review against the threat model
 
-| Phase | Controls | Tests |
-|---|---|---|
-| 2 | Kernels enforce `max_task_params` even when called directly; result schema validators | task-parameter and json-result validation tests |
-| 9 | Clamping of self-reported values in the policies; bounded queues | hostile-value tests in each module |
-| 14 | Final review against the threat model; `SECURITY.md`; soak test | full gate ×3, soak |
+Every adversary of the threat model, the controls that exist now, and the tests that prove them.
+
+| ID | Adversary | Controls in place | Tests |
+|---|---|---|---|
+| A1 | Eavesdropper on the LAN | TLS 1.2 or newer on every worker connection | `tests/security/test_sec_tls.py` |
+| A2 | Active attacker on the LAN | Certificate pinning, mutual authentication with fresh random numbers, strict framing and validation, limits, timeouts, bans; a beacon is only a hint | `tests/security/test_sec_auth.py`, `test_sec_validation.py`, `test_sec_resource_limits.py`, `test_sec_ratelimit.py`, `tests/property/` |
+| A3 | Dishonest enrolled worker | Verification, strikes, quarantine and repair; own clock for all timing; limits on reported values; ownership of attempts; trusted role only over loopback with a one-time credential | `tests/test_e2e_malicious.py`, `test_sec_auth.py`, `tests/test_soak.py` |
+| A4 | Dishonest coordinator | Fixed list of task kinds, local limits, control messages only in lab mode, no open port, no root | `test_sec_worker_safety.py`, `test_sec_kernels.py` |
+| A5 | Website in the operator's browser | Login, CSRF token, `Host` and `Origin` checks, strict content policy, no HTML built from data | `test_sec_dashboard.py`, `test_sec_http.py`, `tests/test_ui_static.py` |
+| A6 | Other users of the laptop | Private directory and files, no secrets in arguments or logs | `test_sec_secrets.py`, `test_sec_enrollment.py`, `test_sec_config.py` |
+| A7 | Bad dependency | Few packages, pinned with hashes, audited in every gate run | gate steps 6, 7 and 10 |
+
+**Result.** Every control of spec S.12 exists and has a test. One gap is a choice of settings, not a
+missing control: with the default `verification.base_prob` of 0.05, A3 is only partly covered
+(residual risk 1). The defaults were not changed here; that is a decision for the team.
+
+Changed in this review: a job started from the dashboard kept waiting when the coordinator was
+stopped; it is now cancelled first.
 
 ## Residual risks
 

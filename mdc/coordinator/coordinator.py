@@ -259,6 +259,11 @@ class Coordinator:
                 self.netlog.close()
             return
         self._started = False
+        # A job started from the dashboard runs in our own task. Without this it would wait
+        # for results that can no longer arrive once the server is closed.
+        if self._dashboard_task is not None:
+            self._dashboard_task.cancel()
+            await asyncio.wait({self._dashboard_task})
         if self.beacon is not None:
             await self.beacon.stop()
         await self.scheduler.stop()
@@ -349,6 +354,10 @@ class Coordinator:
         }
 
     def local_speeds(self) -> tuple[dict[str, float], float]:
+        """The local worker's measured ms per work unit by task kind, and its benchmark value.
+
+        Without a local worker: no measurements, and the coordinator's own benchmark.
+        """
         local = next((r for r in self.registry if r.trusted), None)
         if local is None:
             return {}, self.local_bench_ms_per_unit

@@ -717,3 +717,40 @@ E4 uses `fastest` and `allow_local=false`: the local worker has no added delay a
 tiles in a pilot. E5 turns replication off (free replica comparisons are a second kind of check).
 Image sizes and iterations were set from one-run pilots by run time and by faults occurring, not by
 which policy won, and the files were committed before the full runs.
+
+**2026-12-21 — Phase 14 — The soak test checks every result (`verification.base_prob=1.0`).** The spec wants every
+one of 40 jobs correct with a dishonest worker present. With the default of 0.05 that is not
+guaranteed (E5: 1 of 10 correct with two cheaters). The default itself is unchanged.
+
+**2026-12-21 — Phase 14 — The soak test alternates `tesar` and `round_robin`.** With `tesar` alone, bad devices
+soon get no work and the later rounds would contain no faults. The policy is swapped between jobs in
+the same way as by a dashboard job.
+
+**2026-12-21 — Phase 14 — Code excerpts must equal the lines they cite.** The spec asks only that line ranges exist.
+After an edit further up in a file, a range still exists but shows other code. The check lives in
+`scripts/check_docs.py` (not in the spec's file list) so it can be run by hand and tested.
+
+**2026-12-21 — Phase 14 — The quick start waits up to 120 s for the workers.** With the default of 30 s a person who
+needs time to open a second terminal would get a job without them. The gate runs the README's
+commands with `--headless --exit-after-job`, a free port and `--coordinator`; the installation lines
+are not run there because CI installs the locked packages itself.
+
+**2026-12-21 — Phase 14 — README shortened; command details moved to `docs/USAGE.md`.** The README had grown by
+one paragraph per phase. Nothing was dropped.
+
+**2026-12-21 — Phase 14 — The demo uses a new dishonest worker.** The spec says "make a worker malicious". In six
+rehearsals of that on a device that had already earned trust, it was not caught once and the output
+was wrong. A new device is always checked first; that worked in all three rehearsals. The demo also starts
+with a warm-up job, because `tesar` replicates heavily while devices are unknown.
+
+**2026-12-21 — Phase 14 — A dashboard job is cancelled by `Coordinator.stop()`.** Found while going through the
+spec's section 12 checklist: the task was stored but never cancelled, so after the server had closed it
+waited for results that could not arrive. The command-line program was not affected in practice
+(`asyncio.run` cancels what is left), but anything that embeds `Coordinator` was.
+
+**2026-12-21 — Phase 14 — Unused code removed:** `worker.with_options`, `protocol.SHA256_HEX_LEN` and
+`httpserver.HTTP_SERVER_ERROR` had no reference in code or tests. `auth.LABEL_BEACON` stays: the spec
+reserves that label. Helpers used only by tests stay too.
+
+**2026-12-21 — Phase 14 — Status "awaiting manual test session".** `.phase` is 14 so that CI runs the final checks, but
+Phase 14 is complete only when the team has carried out `docs/MANUAL_TEST_PLAN.md`.

@@ -89,6 +89,7 @@ class Entry:
 
     @property
     def mode(self) -> int:
+        """Unix permission bits in the zip: executable only for shell scripts."""
         return EXEC_MODE if self.name.endswith(".sh") else FILE_MODE
 
 

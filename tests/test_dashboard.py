@@ -596,6 +596,20 @@ async def test_dashboard_job_overrides_are_validated(coordinator: StartCoordinat
     assert coord.job_status == "idle"
 
 
+async def test_stop_ends_a_running_dashboard_job(coordinator: StartCoordinator) -> None:
+    # No worker at all: the job can only end because stop() cancels it.
+    coord = await coordinator("job.base_tile=256")
+    coord.start_dashboard_job({"job.image_path": str(REPO / "data/images/test_512.png")})
+    async with asyncio.timeout(30):
+        while coord.job is None or coord.job.start_t is None:  # noqa: ASYNC110 - no event for it
+            await asyncio.sleep(0.02)
+        await coord.stop()
+    assert coord.job_status == "failed"
+    assert coord.job is None
+    names = {t.get_coro().__qualname__ for t in asyncio.all_tasks()}  # type: ignore[union-attr]
+    assert not any("_run_dashboard_job" in name for name in names)
+
+
 async def test_demo_control_refuses_the_trusted_worker(coordinator: StartCoordinator) -> None:
     coord = await coordinator(local_worker=True)
     await coord.wait_for_workers(0, 60)

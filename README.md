@@ -1,179 +1,209 @@
 # TESAR-Live
 
-**Reliability-aware compute offloading in a Mobile Device Cloud, over real sockets.**
+**Reliability-aware compute offloading in a mobile device cloud, over real sockets.**
 
-A coordinator (laptop) splits a compute-intensive image job into tiles and offloads them to nearby
-donor devices (Android phones via Termux, other laptops) over TLS-protected TCP connections that we
-implement ourselves on the Python standard library. For every task it chooses where to run it by
-trading **execution speed-up** against **reliability** (device reputation) while keeping each
-device's **energy** use within limits — the idea of the TESAR framework:
+A laptop (the *coordinator*) splits a heavy image job into tiles and sends them to nearby devices
+(*workers*: Android phones through Termux, other laptops). Workers may crash, freeze, leave the
+Wi-Fi, run low on battery or even return wrong results. The coordinator notices, gives the work to
+someone else and still assembles the output.
+
+All networking is our own code on the Python standard library: a binary protocol over TLS, UDP
+discovery, and an HTTP and WebSocket server for the live dashboard.
+
+![Dashboard, light theme](docs/images/dashboard_light.png)
+
+## Quick start (one laptop)
+
+You need Python 3.11 or newer. Install once:
+
+```bash
+git clone https://github.com/mashfikuzzaman-2023415968-cell/TESAR.git && cd TESAR
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+```
+
+Then run three commands. Start the third one in a **second terminal** (activate the environment
+there too) once the second has printed its banner; it starts five emulated devices.
+
+<!-- quick-start:begin -->
+```bash
+python scripts/make_test_images.py
+python -m mdc.coordinator --run-job --wait-workers 5 --wait-timeout-s 120   # terminal 1
+python scripts/local_cluster.py configs/cluster_profiles/hetero5.yaml       # terminal 2
+```
+<!-- quick-start:end -->
+
+Terminal 1 shows the devices joining, tiles going out and results coming back, and ends with:
+
+```
+  Job job_248378309c6fe185 finished in 1.30 s (speedup 0.6916): output correct
+```
+
+This first job is tiny, so sending it away does not pay off yet (a speedup below 1). For one that
+does, open the dashboard: its address and the file with the login token are in the banner. Choose
+**New job** and set blur iterations to 64. Ctrl+C stops each terminal.
+
+## Research basis
 
 > S. Saha, M. A. Habib, T. Adhikary, M. A. Razzaque, M. M. Rahman, "Tradeoff between execution
 > speedup and reliability for compute-intensive code offloading in mobile device cloud,"
 > *Multimedia Systems* 25, 577–589 (2019), DOI 10.1007/s00530-017-0563-8.
 
-Workers may crash, leave Wi-Fi range, slow down, run out of battery or even return wrong results;
-the system detects this, recovers and still produces a correct output.
+TESAR is about choosing *which* nearby device should run each piece of a program. The fastest device
+may be one that often fails, so TESAR weighs speed-up against reliability, based on each device's
+reputation, and keeps each device's energy use within limits. This project implements that idea as a
+running system: a cost per tile with a slider α (1 = only speed, 0 = only reliability), a reputation
+learned from what each device really does, an energy budget per device and job, and an exact offline
+optimum to compare with. The formulas are our own; how they relate to the paper, and what is
+still open, is in [docs/TESAR_ALIGNMENT.md](docs/TESAR_ALIGNMENT.md).
 
-## Team
+## Features
 
-| Member | Phases | Scope |
-|---|---|---|
-| Taeen | 0–7 | Skeleton and tooling, wire protocol and security, compute kernels, worker, coordinator, failure recovery, network estimation, reputation |
-| Sara | 8–14 | Energy model, TESAR scheduling policies, result verification, dashboard, Android deployment, experiments, documentation |
+- **Scheduling:** five policies (`local`, `round_robin`, `fastest`, `most_reliable`, `tesar`),
+  chunk sizes that adapt to each link, replicas for unreliable devices.
+- **Failure recovery:** heartbeats, timeouts, retries, reconnects, a trusted local worker as the last
+  resort.
+- **Wrong results:** results are re-checked by sampling; a device caught twice is quarantined and
+  its unverified work redone.
+- **Energy:** a battery floor and an energy budget per device and job.
+- **Security:** TLS with a pinned certificate, mutual authentication, enrollment by QR code or
+  file, strict input checks, rate limits.
+- **Visibility:** timestamped console lines on every machine, a live dashboard, a report per run.
+
+What we measured, including what did not work as hoped, is in
+[docs/results/README.md](docs/results/README.md).
 
 ## Lab requirements
 
 | # | Requirement | How |
 |---|---|---|
-| R1 | Real sockets, no networking frameworks | stdlib `socket`/`ssl`/`asyncio` only; our own protocol, HTTP and WebSocket code |
-| R2 | Real network, configurable IP/port | `--bind`/`--port` on the coordinator, `--coordinator HOST:PORT` on workers, UDP discovery |
-| R3 | Several simultaneous clients | one asyncio event loop, per-connection tasks and write locks |
-| R4 | Clear application protocol | length-prefixed `MDC1` frames, 13 message types, documented handshake |
-| R5 | Reliability/control mechanisms | heartbeats, timeouts, retries, reconnects, integrity checks, verification, rate limits |
-| R6 | Timestamped console logs | `NET` lines on the coordinator and every worker (`mdc/common/netlog.py`) |
+| R1 | Real sockets, no networking frameworks | Standard library `socket`, `ssl`, `asyncio` only |
+| R2 | Real network, configurable IP and port | `--bind`/`--port`, `--coordinator HOST:PORT`, UDP discovery |
+| R3 | Several simultaneous clients | One event loop, one task and write lock per connection |
+| R4 | Clear application protocol | Length-prefixed `MDC1` frames, 13 message types |
+| R5 | Reliability mechanisms | Heartbeats, timeouts, retries, integrity checks, verification |
+| R6 | Timestamped console logs | `NET` lines on the coordinator and every worker |
 
-Full evidence: `docs/REQUIREMENTS_COMPLIANCE.md` (Phase 14).
+Code, tests and a one-minute demonstration for each:
+[docs/REQUIREMENTS_COMPLIANCE.md](docs/REQUIREMENTS_COMPLIANCE.md).
 
-## Quick start
+## Two laptops
 
-The system is built phase by phase; the laptop-only quick start is completed in Phase 14. For now:
-
-```bash
-python -m venv .venv && . .venv/bin/activate
-pip install -r requirements-dev.txt
-python scripts/make_test_images.py
-python scripts/phase_gate.py --phase "$(cat .phase)"
-```
-
-Enrolling devices (available from Phase 1; the join file is the phone's credential, keep it private):
+Both must be on the same Wi-Fi, with TCP port 50010 allowed through laptop A's firewall.
 
 ```bash
-python -m mdc.cli enroll --name phone-a        # writes ./phone-a.join (mode 0600)
-python -m mdc.cli list-devices                 # never prints secrets
-python -m mdc.cli show-fingerprint             # the pinned certificate fingerprint
-python -m mdc.cli revoke --name phone-a        # its secret stops working at once
+# laptop A (coordinator)
+python -m mdc.cli enroll --name laptop-b          # writes laptop-b.join
+python -m mdc.coordinator                         # the banner prints its address
 ```
 
-Compute commands (from Phase 2):
+Copy `laptop-b.join` to laptop B on a USB stick. It is B's password: never send it by chat or email.
 
 ```bash
-python -m mdc.cli reference --image data/images/test_512.png --out ref.png   # ground truth
-python -m mdc.cli compare ref.png other.png    # "identical" or the number of differing pixels
-python -m mdc.cli bench                        # this machine's ms per work unit
-python -m mdc.cli reference --check-hash       # MATCH on every correct platform (phones too)
+# laptop B (worker): the repository, a virtual environment, and numpy
+pip install -r requirements-worker.txt
+chmod 600 laptop-b.join
+python -m mdc.worker --join-file laptop-b.join                                   # finds A by itself
+python -m mdc.worker --join-file laptop-b.join --coordinator 192.168.0.10:50010  # or give A's address
 ```
 
-Running a job (from Phase 4). The default policy is `tesar` (Phase 9): it balances speed and
-reliability per tile with `scheduler.alpha` (1 = speed only, like `fastest`; 0 = reliability
-only, like `most_reliable`) and sends replicas when a device's reliability is below
-`scheduler.reliability_target`. Other policies: `fastest` (Phase 6: network estimates and
-adaptive chunking), `most_reliable`, `round_robin`, `local`. From Phase 7 `report.json` shows each
-device's reputation (`rep_final`) and failure rate (`lambda_final`):
+If they cannot connect, `python -m mdc.coordinator --diag` and `python -m mdc.worker --diag` say
+why; the checklist is in [docs/DEPLOYMENT_TERMUX.md](docs/DEPLOYMENT_TERMUX.md), section 6. **WSL
+users:** other machines cannot reach the default WSL network, so do the WSL step there first.
+
+## Phones
+
+Workers run on Android in Termux, without root. The guide covers installation, enrolling by QR code
+and battery readings: [docs/DEPLOYMENT_TERMUX.md](docs/DEPLOYMENT_TERMUX.md).
+
+## What the consoles show
+
+Coordinator (long lines shortened):
+
+```
+2026-12-21 14:14:10.461  NET  coord         →  fast-phone@127.0.0.1   TASK_ASSIGN   attempt=att_7382e380 tiles=4 bytes=68.1KB …
+2026-12-21 14:14:10.512  NET  coord         ←  fast-phone@127.0.0.1   TASK_RESULT   attempt=att_7382e380 status=ok bytes=21.8KB …
+2026-12-21 14:14:57.397  NET  coord         ↔  mid-phone@127.0.0.1    STATE         ACTIVE→SUSPECT reason=silent_3.1s
+2026-12-21 14:15:00.497  NET  coord         ↔  mid-phone@127.0.0.1    STATE         SUSPECT→DEAD reason=silent_6.2s
+```
+
+Worker:
+
+```
+2026-12-21 14:14:10.286  NET  worker:fast-phone  ↔  127.0.0.1:50110        TLS           pin=ok version=TLSv1.3
+2026-12-21 14:14:10.476  NET  worker:fast-phone  ←  127.0.0.1:50110        TASK_ASSIGN   attempt=att_7382e38099bcd4fc task=s1_r02_c00 …
+2026-12-21 14:14:10.508  NET  worker:fast-phone  →  127.0.0.1:50110        TASK_RESULT   attempt=att_7382e38099bcd4fc status=ok …
+```
+
+The dashboard follows the system theme or its own switch:
+
+![Dashboard, dark theme](docs/images/dashboard_dark.png)
+
+## Architecture
+
+```
+                 ┌───────────────── coordinator (laptop) ─────────────────┐
+ UDP beacon ◄────│ Beacon                                                 │
+                 │ Server ─ one connection per worker ─► Failure detector  │
+ workers ─TLS──► │   │                                                    │
+ (phones,        │   ▼                                                    │
+  laptops)       │ Scheduler ─ policy ─► Dispatcher ─► Verifier            │
+                 │   │  network, reputation and energy estimates          │
+                 │   ▼                                                    │
+ browser ─HTTP─► │ Dashboard        Assembler ─► output.png, report.json  │
+                 │ trusted local worker (own process, over loopback)      │
+                 └────────────────────────────────────────────────────────┘
+```
+
+Details, state machines and one task's full journey: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Repository map
+
+| Path | Content |
+|---|---|
+| `mdc/common/` | Protocol, TLS, authentication, validation, configuration, console log |
+| `mdc/tasks/` | Image kernels and tiling |
+| `mdc/worker/` | The worker; needs only Python and numpy |
+| `mdc/coordinator/` | Server, scheduler, policies, failure detection, verification, estimates |
+| `mdc/dashboard/` | HTTP and WebSocket server, web page |
+| `scripts/` | Phase gate, checks, local cluster, fault injection, worker package |
+| `experiments/`, `configs/experiments/` | Experiment runner, figures, definitions |
+| `tests/` | Unit, property, integration, end-to-end, security and soak tests |
+| `docs/` | See below |
+
+## Tests, gate and experiments
 
 ```bash
-python -m mdc.cli enroll --name w1 --out w1.join
-python -m mdc.cli enroll --name w2 --out w2.join
-# terminal 1: the coordinator prints its LAN address and the exact worker command
-python -m mdc.coordinator --headless --run-job --wait-workers 2 --set scheduler.policy=round_robin
-# terminals 2 and 3 (or other machines on the same Wi-Fi):
-python -m mdc.worker --join-file w1.join                            # finds the coordinator by beacon
-python -m mdc.worker --join-file w2.join --coordinator 192.168.0.10:50010
-python -m mdc.worker --join-file w1.join --diag                     # diagnostics, never secrets
+pytest -m "not e2e and not soak and not perf"                             # the fast tests
+pytest -m soak -s                                                         # 40 jobs with failing devices, about 1 min
+python scripts/phase_gate.py --phase "$(cat .phase)"                      # everything CI runs
+python experiments/run_matrix.py configs/experiments/e1_baselines.yaml    # --dry-run lists the runs
+python experiments/plots.py runs/e1_baselines
 ```
 
-Local cluster and failure injection (from Phase 5; emulated devices on one laptop):
+## Documentation
 
-```bash
-python scripts/local_cluster.py configs/cluster_profiles/hetero_faulty6.yaml --seed 1
-python scripts/chaos.py --events runs/latest/events.jsonl --stop slow-phone@3 --cont slow-phone@12 \
-    --random-kills 1 --window 5-15 --seed 7
-```
+| Read this | For |
+|---|---|
+| [USAGE](docs/USAGE.md) | Every command and option |
+| [ARCHITECTURE](docs/ARCHITECTURE.md), [PROTOCOL](docs/PROTOCOL.md) | How it works |
+| [SECURITY](SECURITY.md), [SECURITY_DESIGN](docs/SECURITY_DESIGN.md) | Protections and remaining risks |
+| [EXPERIMENTS](docs/EXPERIMENTS.md), [results](docs/results/README.md) | Questions and measurements |
+| [MANUAL_TEST_PLAN](docs/MANUAL_TEST_PLAN.md), [DEMO_SCRIPT](docs/DEMO_SCRIPT.md), [VIVA_NOTES](docs/VIVA_NOTES.md) | Final tests and presentation |
+| [TESTING](docs/TESTING.md), [PROGRESS](PROGRESS.md), [DECISIONS](DECISIONS.md), [OBSERVATIONS](OBSERVATIONS.md) | How it was built and checked |
+| [TESAR_BUILD_SPEC](TESAR_BUILD_SPEC.md) | The specification |
 
-Energy (from Phase 8): every attempt's predicted energy is committed against the device's job
-budget (`energy.max_job_energy_pct` of its battery, fixed when first seen; no limit while
-charging); devices below `workers.min_battery_pct` (unless charging) or out of budget get no new
-tasks (`ENERGY` console line). `report.json` shows per device `energy_pred_j`, `energy_meas_j`
-(integrated from the battery current, when reported), `battery_start`/`battery_end` and
-`budget_j`. Emulated batteries: `--battery mock --mock-battery-pct 15 [--mock-charging]`.
+## Team
 
-TESAR trade-off and its offline optimum (Phase 9): `attempt_sent` events carry each copy's
-`purpose` and TESAR `cost`, `report.json` counts `replicas`, and the MILP (needs `pulp` +
-`highspy`, both in `requirements.lock`) compares the greedy rule with the optimum on a run's
-snapshot:
+| Member | Phases | Built |
+|---|---|---|
+| Taeen | 0–7 | Tooling, protocol and security, compute kernels, worker, coordinator, failure recovery, network estimates, reputation |
+| Sara | 8–14 | Energy model, TESAR policies and offline optimum, verification, dashboard, phone deployment, experiments, final documentation |
 
-```bash
-python -m mdc.coordinator --headless --run-job --wait-workers 2 --set scheduler.alpha=0.8
-python -m mdc.coordinator.policies.milp_offline --snapshot runs/latest/snapshot.json --alpha 0.5
-```
+## AI assistance
 
-Verification (Phase 10): a new device's first 3 results and then a sample of the rest
-(`verification.base_prob`, more often for low reputation) are re-executed on the trusted local
-worker. A device caught twice returning wrong results is quarantined, and everything it
-produced that was not yet confirmed is recomputed. Try it with one dishonest emulated worker:
-
-```bash
-python -m mdc.worker --join-file w1.join --lab-mode --malicious-prob 1.0   # VERIFY, STRIKE, QUARANTINED
-python scripts/local_cluster.py configs/cluster_profiles/hetero_malicious6.yaml
-```
-
-`report.json` gains `verifications`, `verification_overhead_pct`, `tiebreaks`,
-`free_replica_matches`, `repaired_tasks`, `quarantined` and `detection_latency_s`.
-
-Live dashboard (Phase 11): the coordinator also serves a browser dashboard at
-`http://127.0.0.1:8080/` (`--dashboard-port N`, off with `--headless` or
-`dashboard.enabled: false`). Sign in with the admin token; the banner prints only the file it is
-in (`<state_dir>/admin_token`, readable only by you), never the token. The dashboard shows a live
-tile map coloured by device, the devices with their state, reputation, battery and energy, the
-event stream, and the result with downloads; jobs start from **New job** (policy, α, image, blur
-iterations, verification, adaptive chunks). Light and dark mode follow the system or the toggle.
-It is our own HTTP/1.1 and WebSocket code (no web framework, R1) with token login, sessions,
-CSRF and Origin/Host checks and a strict CSP (`docs/SECURITY_DESIGN.md`). Demo controls
-(crash, leave, make malicious, slow down, drop) appear only in lab mode:
-
-```bash
-python -m mdc.coordinator --set security.lab_mode=true --set dashboard.demo_controls=true
-python scripts/local_cluster.py configs/cluster_profiles/hetero_faulty6.yaml --extra-args=--allow-demo-control
-```
-
-Open the URL on the coordinator's own machine; a dashboard on a LAN address needs TLS (it refuses
-to start otherwise). Screenshots of both themes: `docs/images/dashboard_light.png`, `docs/images/dashboard_dark.png`.
-
-Phones (Phase 12): workers run on Android in Termux. `scripts/package_worker.sh` builds a
-deterministic `dist/mdc-worker.zip` (worker code only, no secrets) and prints its SHA-256 and the
-phone-side `curl` / `sha256sum -c` commands; join codes go to the phone only by QR
-(`enroll --qr`) or USB, never over HTTP. Step-by-step guide, network troubleshooting (firewall,
-client isolation, beacons, wrong interface, WSL) and the real-device checklist:
-`docs/DEPLOYMENT_TERMUX.md`.
-
-```bash
-python -m mdc.coordinator --diag                 # certificate, addresses, ports, firewall hints, test beacon
-python -m mdc.worker --diag --join-file phone-a.join --coordinator 192.168.0.10:50010
-python -m mdc.cli calibrate-energy --runs runs/  # suggested energy constants from measured runs
-```
-
-Experiments (Phase 13): six experiments measure the policies, the α trade-off, failures, chunking,
-verification and the distance to the MILP optimum, with 95 % confidence intervals. What they ask
-and how to read them: `docs/EXPERIMENTS.md`; first results: `docs/results/README.md`.
-
-```bash
-python experiments/run_matrix.py configs/experiments/e1_baselines.yaml   # --dry-run lists the runs
-python experiments/plots.py runs/e1_baselines                            # figures and summary.csv
-```
-
-Coordinator flags: `--bind HOST`, `--port N`, `--advertise HOST`, `--net-log quiet|normal|verbose`,
-`--no-color`, `--log-level`, `--output-dir DIR`, `--exit-after-job`, `--wait-timeout-s S`,
-`--dashboard-port N`, `--headless`, `--diag`. Results
-go to `runs/latest/` (`output.png`, `reference.png`, `report.json`, `events.jsonl`,
-`coordinator.log`, `coordinator-net.log`). Exit status: 0 correct output, 1 incorrect or failed
-job, 2 configuration error.
-
-## Development
-
-- Specification: `TESAR_BUILD_SPEC.md` (single source of truth).
-- Progress and gate results: `PROGRESS.md`; deviations: `DECISIONS.md`; field findings: `OBSERVATIONS.md`.
-- Every phase ends with `python scripts/phase_gate.py --phase N` printing `PHASE N GATE: PASS`.
+*To be completed by the team according to the course's rules.*
 
 ## Licence
 
-MIT — see `LICENSE`.
+MIT, see [LICENSE](LICENSE).

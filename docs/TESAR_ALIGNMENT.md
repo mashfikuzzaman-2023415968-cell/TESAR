@@ -5,7 +5,7 @@ compute-intensive code offloading in mobile device cloud"* (Multimedia Systems 2
 DOI 10.1007/s00530-017-0563-8). No equation here is attributed to the paper unless it is quoted
 from the paper with its equation number.
 
-**Status (Phase 9):** `docs/paper/saha2019_tesar.pdf` is not in the repository, so the sections
+**Status (Phase 14):** `docs/paper/saha2019_tesar.pdf` is not in the repository, so the sections
 marked *to fill in* were left for the team to complete by hand from the paper (spec 0.2). Every
 formula below is this system's own. It implements the paper's published core idea as the spec
 summarizes it: choose the donor device for each offloaded code partition by trading execution

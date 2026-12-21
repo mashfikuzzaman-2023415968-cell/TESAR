@@ -1,7 +1,6 @@
 # Architecture
 
-How the coordinator is put together. Written in Phase 4 (coordinator core) and extended by later
-phases; the wire protocol is in `docs/PROTOCOL.md`, security in `docs/SECURITY_DESIGN.md`.
+How the system is put together. The wire protocol is in `docs/PROTOCOL.md`, security in `docs/SECURITY_DESIGN.md`.
 
 ## Processes
 
@@ -127,6 +126,90 @@ writes, so an experiment measures the same program a user runs.
    So does silence: SUSPECT after `suspect_after_s`, DEAD (connection closed) after
    `dead_after_s`. An attempt without a result after its `timeout_s` is cancelled and requeued;
    after `max_attempts_per_task` attempts a task runs on the trusted local worker.
+
+## One task from start to end
+
+The life of one chunk of four tiles, from a real run (512 × 512 image, 21 December 2026). The
+coordinator shows the first 8 characters of the attempt id, the worker all of them. Both processes
+ran on one laptop, so their clocks agree.
+
+| Step | Code | Console line |
+|---|---|---|
+| 1. The policy picks `fast-phone` | `policies/tesar.py`, `scheduler.py` | (none: no network action) |
+| 2. The dispatcher packs the pixels, notes the attempt and sends it | `Dispatcher.send` | `14:14:10.461 coord → TASK_ASSIGN attempt=att_7382e380 tiles=4 bytes=68.1KB purpose=primary timeout=3.0s` |
+| 3. The worker checks kind, limits and checksum, then computes in a thread | `Session._on_assign`, `TaskExecutor.run` | `14:14:10.476 worker ← TASK_ASSIGN attempt=att_7382e38099bcd4fc … bytes=68.1KB` |
+| 4. The worker sends the result | `Session._run_task` | `14:14:10.508 worker → TASK_RESULT … status=ok compute=28ms bytes=21.8KB` |
+| 5. The coordinator checks owner, lateness, checksum, shape; accepts | `Dispatcher.on_result` | `14:14:10.512 coord ← TASK_RESULT … total=50ms compute=28ms` |
+| 6. Other copies of the same tiles are cancelled | `Dispatcher.cancel` | `coord → TASK_CANCEL task already done` |
+| 7. Perhaps a second opinion from the trusted local worker | `Verifier.on_accepted` | `VERIFY match` or `VERIFY mismatch` |
+| 8. When all tiles of a row are done, its statistics become a task; at the end the image is put together | `job.py`, `assembler.py` | (none) |
+
+If something goes wrong in between: no answer in time gives `TIMEOUT` and `RETRY`; a lost connection
+gives `DISCONNECT … requeue=N`, `STATE …→DEAD` and `RETRY`; a wrong result gives `STRIKE` and
+`REPAIR`.
+
+## State machines
+
+**Worker** (`registry.py`; a transition that is not listed is refused as a programming error):
+
+```
+CONNECTING ──► PROBING ──► ACTIVE ◄──► SUSPECT          SUSPECT: no pong for 3 s
+     ▲            │           │            │             DEAD:    no pong for 6 s, or connection lost
+     │            └───────────┴────────────┴──► DEAD     LEFT:    said BYE
+     └──────────── reconnect ─────────────────  or LEFT
+any state ── two strikes ──► QUARANTINED (stays until the coordinator restarts)
+```
+
+**Task** (`job.py`):
+
+```
+PENDING ─ inputs exist ─► READY ─ sent ─► RUNNING ─ accepted ─► DONE ◄─► VERIFYING
+                            ▲                │                    │
+                            └── all copies failed or timed out    └─ found wrong ─► INVALIDATED ─► sent again
+```
+
+**Attempt** (`job.py`): `inflight` always ends: as ok, error, timeout, lost or cancelled. That is why a
+job cannot hang: whatever happens to an attempt, its task becomes READY again or is done. The answer
+of a timed-out or lost attempt may still be used if its task is open (`LATE accepted`).
+
+## Threads and tasks
+
+- **One event loop per process.** It owns all shared state. Between two `await`s nothing else runs,
+  so most structures need no lock. The exception is writing to a socket, which has one lock per
+  connection.
+- **Threads** do the blocking work: compute kernels, images, certificates, the reference.
+- **Every background task is kept in a variable** and cancelled and awaited at shutdown.
+- **Waiting in loops uses `timeutil.wait_event`**, because `asyncio.wait_for` can swallow a
+  cancellation on Python 3.11. A test forbids `wait_for` in `mdc/`.
+
+## Three logs
+
+| Log | For | Where |
+|---|---|---|
+| Console `NET` lines | People watching live (R6) | Screen and `coordinator-net.log` |
+| `events.jsonl` | Dashboard, reports, experiments | Output directory of the run |
+| `security.jsonl` | Who was refused, banned, revoked, quarantined | `logs/` in the state directory |
+
+One action may appear in all three. None replaces another.
+
+## Design decisions
+
+Longer reasons are in `DECISIONS.md` and in spec section 4.1.
+
+1. **Workers connect to the coordinator.** Only the laptop needs an open port, and phones offer none.
+2. **Discovery is a convenience.** Where beacons are blocked, an address on the command line or in the
+   join file does the same.
+3. **One connection per worker** for control and data; framing keeps messages apart.
+4. **Only the coordinator's clock counts,** so no synchronization is needed and a worker cannot fake
+   its speed.
+5. **The local worker is an ordinary worker process** that is trusted: the judge for doubtful results,
+   the baseline, and the last resort.
+6. **Every execution is an attempt** with its own number, so retries, copies and checks are handled
+   the same way and a late answer cannot be mistaken for a new one.
+7. **Only the local worker is trusted.** An enrolled device may still lie.
+8. **The dashboard is a second small server** that can be switched off.
+9. **Policies are pure functions** from a picture of the current state to a list of assignments,
+   which makes them easy to test and to compare with the exact optimum.
 
 ## Events and console lines
 

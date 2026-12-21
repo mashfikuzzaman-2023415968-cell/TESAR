@@ -19,7 +19,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 11 | Sara | `phase-11-dashboard` | done |
 | 12 | Sara | `phase-12-deployment` | done |
 | 13 | Sara | `phase-13-experiments` | done |
-| 14 | Sara | `phase-14-final` | — |
+| 14 | Sara | `phase-14-final` | awaiting manual test session |
 
 ---
 
@@ -1112,3 +1112,95 @@ Main results (`docs/results/README.md` has intervals and limits):
 - Coverage: 95.7%
 - Test functions: 1142 (+30 this phase); test cases run: 2106
 <!-- /gate:phase-13 -->
+
+---
+
+## Phase 14 — Documentation, compliance report, demo and final manual testing
+
+**Owner:** Sara · **Branch:** `phase-14-final` · **Status:** built; the manual test session is open
+
+### Built
+- `docs/REQUIREMENTS_COMPLIANCE.md`, `docs/MANUAL_TEST_PLAN.md`, `docs/DEMO_SCRIPT.md`,
+  `docs/VIVA_NOTES.md`, `docs/USAGE.md`; `README.md` rewritten; `docs/ARCHITECTURE.md` with one
+  task's journey, state machines and design decisions; `SECURITY.md` and the final threat review.
+- `tests/test_soak.py`, `tests/test_code_quality.py`, `tests/test_docs.py`, `scripts/check_docs.py`,
+  gate check P14.
+- Fixed: a job started from the dashboard kept waiting after `Coordinator.stop()`.
+- Unused code removed, missing docstrings added (DECISIONS).
+
+### Tested
+- Soak, 40 rounds, twice: 50 s and 42 s, all 80 outputs correct, 8–9 crashes, 13–19 lost and
+  7–12 timed-out attempts per run, memory +2 and +4 MB, nothing left over.
+- README followed by hand in a clean copy with a new environment on Python 3.14: 5 workers, output
+  correct.
+- Pre-checks of the manual plan with emulated workers in WSL (they do not replace the session):
+  M2 freeze (`SUSPECT` after 3.1 s, `DEAD` after 6.2 s, output correct), M3, M4 kill, coordinator
+  restart (reconnect at the 4th attempt), revocation; M6 (3 of 3 caught, output correct); M9.
+- Demo steps rehearsed through the dashboard's API; figures in `docs/DEMO_SCRIPT.md`.
+- Spec section 12 checklist, read against the code:
+
+| Point | Result |
+|---|---|
+| No blocking work on the event loop | Yes; only small JSON files are written directly. Loop delay under 100 ms is tested |
+| One reader and one write lock per connection | Yes (`protocol.write_frame`, `websocket.WebSocket`) |
+| Every network read has a timeout or can be cancelled | Yes |
+| Background tasks tracked and cancelled | **Fixed in this phase** for dashboard jobs |
+| A result is accepted at most once | Yes |
+| The job cannot hang | Yes, 80 soak jobs |
+| Unknown messages ignored, malformed frames close | Yes (fuzz tests) |
+| Seeded random choices | Yes |
+| Monotonic time everywhere except shown timestamps | Yes; certificate validity and enrollment dates also use wall time by nature |
+| `wait_event` in loops, no `wait_for` | Yes, enforced by a test |
+| Server closes every connection itself | Yes |
+| A NET line for every network action | Yes (`check_requirements.py`) |
+| A stalled client delays nobody | Yes (`test_concurrency.py`) |
+
+### Manual test session
+*Open. Results are recorded here and in `docs/MANUAL_TEST_PLAN.md` by the team.*
+
+### Known issues
+- Not yet tried: two physical laptops, real phones, the result banner in a browser.
+- With default settings a device that first earns trust and then cheats can get wrong results
+  through (E5; seen in 1 of 6 rehearsals). `verification.base_prob` is a decision for the team.
+- `tesar` can be slower than `local` in the first job, while devices are unknown.
+- The paper's sections in `docs/TESAR_ALIGNMENT.md` and the README's "AI assistance" are for the team.
+
+### Future work / research directions
+- **Better starting values for unknown devices,** so that TESAR does not replicate nearly everything
+  in the first job; and checking more often when a wrong result would do more damage.
+- **Several competing offloaders** and incentives for lending a device.
+- **Mobility prediction:** give less work to a device that is about to leave.
+- **Learned failure prediction** from signal strength, battery and past sessions instead of one rate λ.
+- **Radio-level energy measurement** instead of whole-battery current.
+- **Exact re-optimization every few seconds** with the MILP on small instances, compared with the
+  online rule.
+- **A public landing page** for the dashboard.
+
+<!-- gate:phase-14 -->
+#### Gate run — Phase 14
+
+**PHASE 14 GATE: PASS** — 2026-12-21T09:32:44+00:00 — branch `phase-14-final` — Python 3.12.16
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 2.0s | Python 3.12.16; tools ok; branch phase-14-final |
+| 2 compile | PASS | 0.1s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.0s | formatted |
+| 4 lint | PASS | 0.0s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 0.2s | mypy clean |
+| 6 sast | PASS | 1.8s | no medium/high findings |
+| 7 forbidden | PASS | 0.8s | clean; 3 reviewed exemption(s) |
+| 8 isolation | PASS | 0.1s | worker side = stdlib + numpy |
+| 9 requirements | PASS | 0.8s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 2.7s | no known vulnerabilities |
+| 11 unit+prop+integ | PASS | 353.0s | coverage 95.7% (threshold 85%) |
+| 12 security | PASS | 74.2s | security suite green |
+| 13 e2e | PASS | 312.6s | e2e green x3 |
+| 14 perf/soak | PASS | 66.5s | perf ok, soak ok |
+| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 100%, protocol.py 100%, ratelimit.py 100%, tls.py 100%, validation.py 100%, enrollment.py 100%, verifier.py 99%, auth.py 100%, httpserver.py 100%, websocket.py 100% |
+| 16 skip-guard | PASS | 0.3s | 2128 test cases, 0 skipped (all known); 1154 test functions, +12 this phase (min 3) |
+| 17 phase-checks | PASS | 68.2s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH / P3: worker --diag ok, no secret in output / P4: 512x512 round_robin, 2 workers: output_correct, 20 attempts ok; coordinator + worker NET lines present / P5: kill (chaos.py) + drop workers: output_correct, 72 tasks done once each, 2 lost / 26 timed out recovered / P6: hetero5 + fastest: output_correct, 6 probed, 27 attempts with estimates, tile chunk sizes [8] / P7: hetero_faulty6 + round_robin x1 tile: output_correct, rep_final fast=0.99 slow=0.95 flaky=0.91 dropper=0.79 crasher=0.99 laptop=0.99 / P8: hetero5 + 15% + 15% charging, fastest: output_correct, 29 attempts with predicted_energy_j, 15% worker 0 attempts + 1 worker_ineligible_battery, model energy 1.1 J / P9: hetero5, tesar: output_correct, 54 attempts with cost+purpose (42 costed), 26 replicas / P10: hetero_malicious6, base_prob=1.0: output_correct, quarantined ['gate-w5', 'gate-w6'], 208 checks, 61 repaired / P11: dashboard on a free port: headers ok; 401 without session; 403 without CSRF; 403 foreign Origin; 400 foreign Host; ws refused without session, snapshot first with session / P12: worker zip 37 files, 89433 bytes, identical twice, sha256 c1a591cfb08f71b2..., no secrets / P13: 6 dry runs, E1 with 5 policies correct, 4 figure files / P14: README quick start in a clean copy (248 files): 5 workers, output correct in 1.5 s; document references and excerpts valid |
+
+- Coverage: 95.7%
+- Test functions: 1154 (+12 this phase); test cases run: 2128
+<!-- /gate:phase-14 -->
