@@ -1,3 +1,5 @@
+# E3: growing probability that a remote worker silently drops a task.
+# Runtime: 60 runs, 9 min (528 s) on an 8-thread laptop (WSL2). See docs/EXPERIMENTS.md.
 name: e3_failure_sweep
 cluster_profile: configs/cluster_profiles/hetero5.yaml
 repetitions: 5

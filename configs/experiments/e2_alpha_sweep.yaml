@@ -1,3 +1,5 @@
+# E2: what alpha trades, with and without replication. Remote workers only.
+# Runtime: 55 runs, 19 min (1142 s) on an 8-thread laptop (WSL2). See docs/EXPERIMENTS.md.
 name: e2_alpha_sweep
 cluster_profile: configs/cluster_profiles/hetero_faulty6.yaml
 repetitions: 5

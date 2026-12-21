@@ -201,8 +201,8 @@ def speedup_metric(rows: Sequence[Row]) -> tuple[str, str]:
     """(column, axis label): the measured speed-up if every finished run has one."""
     done = [r for r in rows if r["status"] == "ok" and r["kind"] == "matrix"]
     if done and all(r.get("speedup_measured") for r in done):
-        return "speedup_measured", "speed-up over local execution (measured, times)"
-    return "speedup", "speed-up over local execution (estimated, times)"
+        return "speedup_measured", "measured speed-up over local execution (ratio)"
+    return "speedup", "estimated speed-up over local execution (ratio)"
 
 
 def write_summary(exp_dir: Path, rows: Sequence[Row]) -> Path:
@@ -292,6 +292,26 @@ def _line(
     )
 
 
+def _spread_labels(ax: Any, labels: Sequence[tuple[float, float, str]], dx: float) -> None:
+    """Label points that lie close together: beside them, at least 14 pt apart, with a
+    thin line from each label to its point."""
+    scale = 72.0 / ax.figure.dpi  # pixels to points
+    placed = -math.inf
+    for x, y, text in sorted(labels, key=lambda item: item[1]):
+        own = float(ax.transData.transform((x, y))[1]) * scale
+        placed = max(own + 6, placed + 14)
+        ax.annotate(
+            text,
+            (x, y),
+            xytext=(dx, placed - own),
+            textcoords="offset points",
+            fontsize=9,
+            ha="left" if dx > 0 else "right",
+            va="center",
+            arrowprops={"arrowstyle": "-", "color": MUTED, "linewidth": 0.6},
+        )
+
+
 def _runs_note(rows: Sequence[Row]) -> str:
     """``mean ± 95 % CI, n = 5 runs per point`` plus the number of failed runs."""
     own = [r for r in rows if r["kind"] == "matrix"]
@@ -324,6 +344,7 @@ def plot_e1(rows: Sequence[Row], fig_dir: Path) -> list[Path]:
             ha="center",
         )
     ax.set_xticks(range(len(present)), present)
+    ax.set_ylim(0, ax.get_ylim()[1] * 1.08)  # room for the label on the tallest bar
     ax.set_ylabel("makespan (s)")
     ax.set_xlabel("scheduling policy")
     ax.set_title(f"E1: job time by policy ({_runs_note(rows)})")
@@ -406,6 +427,7 @@ def plot_e2(rows: Sequence[Row], fig_dir: Path) -> list[Path]:
     fig, ax = plt.subplots(figsize=(6.4, 4.6))
     ax.grid(True, axis="both")
     for (value, title), color, marker in zip(variants, (BLUE, ORANGE), ("o", "s"), strict=False):
+        labels: list[tuple[float, float, str]] = []
         for i, alpha in enumerate(alphas):
             group = matrix_rows(rows, scheduler__replication=value, scheduler__alpha=alpha)
             speed, failed = estimate(group, metric), estimate(group, "failed_fraction")
@@ -426,13 +448,8 @@ def plot_e2(rows: Sequence[Row], fig_dir: Path) -> list[Path]:
                 linestyle="none",
                 label=title if i == 0 else None,
             )
-            ax.annotate(
-                f"$\\alpha$={float(alpha):g}",
-                (1 - failed.mean, speed.mean),
-                xytext=(7, 7),
-                textcoords="offset points",
-                fontsize=9,
-            )
+            labels.append((1 - failed.mean, speed.mean, f"$\\alpha$={float(alpha):g}"))
+        _spread_labels(ax, labels, 26 if value == "true" else -26)
     ax.set_xlabel("attempts that did not fail (1 - failed / all attempts)")
     ax.set_ylabel(label)
     ax.set_title(f"E2: better is up and to the right ({_runs_note(rows)})")
@@ -450,7 +467,9 @@ def plot_e3(rows: Sequence[Row], fig_dir: Path) -> list[Path]:
         ("unused_attempt_s", "device time on unused attempts (s)", "e3_wasted_vs_failures"),
     ):
         fig, ax = plt.subplots(figsize=(6.4, 4.0))
-        for policy in (p for p in POLICIES if matrix_rows(rows, scheduler__policy=p)):
+        shown = [p for p in POLICIES if matrix_rows(rows, scheduler__policy=p)]
+        for i, policy in enumerate(shown):
+            shift = (i - (len(shown) - 1) / 2) * 0.006  # side by side, so the bars stay readable
             groups = [
                 [r for r in matrix_rows(rows, scheduler__policy=policy) if r[column] == p]
                 for p in probs
@@ -458,7 +477,7 @@ def plot_e3(rows: Sequence[Row], fig_dir: Path) -> list[Path]:
             color, marker = POLICY_STYLE[policy]
             _line(
                 ax,
-                [float(p) for p in probs],
+                [float(p) + shift for p in probs],
                 [estimate(g, metric) for g in groups],
                 color,
                 marker=marker,
@@ -534,7 +553,7 @@ def plot_e5(rows: Sequence[Row], fig_dir: Path) -> list[Path]:
     axes[2].set_title("Verification overhead")
     for ax in axes:
         ax.set_xlabel("verification.base_prob")
-        ax.set_xticks(xs, probs, fontsize=8)
+        ax.set_xticks(xs, [f"{x:g}" for x in xs], fontsize=8, rotation=45)
     fig.suptitle(f"E5: malicious workers ({_runs_note(rows)})", x=0.02, ha="left")
     fig.tight_layout()
     return _save(fig, fig_dir, "e5_verification")
@@ -650,7 +669,7 @@ def plot_gaps(gaps: Sequence[Gap], fig_dir: Path) -> list[Path]:
         ax.set_title(title)
         ax.legend(handles, ["reputation at job start", "reputation learned in the run"], fontsize=9)
     unsolved = len(gaps) - len(solved)
-    note = f"{len(solved)} instances of {E7_TASKS} tiles, scales differ"
+    note = f"{len({g.run for g in gaps})} jobs, first {E7_TASKS} tiles; the scales differ"
     note += f", {unsolved} left out at the time limit" if unsolved else ""
     fig.suptitle(f"E7: greedy TESAR against the MILP optimum ({note})", x=0.02, ha="left")
     fig.tight_layout()

@@ -1,3 +1,5 @@
+# E1: job time and failed attempts of the five policies.
+# Runtime: 25 runs, 7 min (418 s) on an 8-thread laptop (WSL2). See docs/EXPERIMENTS.md.
 name: e1_baselines
 cluster_profile: configs/cluster_profiles/hetero_faulty6.yaml
 repetitions: 5

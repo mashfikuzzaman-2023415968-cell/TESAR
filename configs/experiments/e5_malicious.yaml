@@ -1,3 +1,5 @@
+# E5: correct outputs, detection and overhead against verification.base_prob.
+# Runtime: 50 runs, 4 min (234 s) on an 8-thread laptop (WSL2). See docs/EXPERIMENTS.md.
 name: e5_malicious
 cluster_profile: configs/cluster_profiles/hetero_malicious6.yaml
 repetitions: 10

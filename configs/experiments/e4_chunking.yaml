@@ -1,3 +1,5 @@
+# E4: adaptive chunks against one tile per message, with added network delay.
+# Runtime: 30 runs, 3 min (156 s) on an 8-thread laptop (WSL2). See docs/EXPERIMENTS.md.
 name: e4_chunking
 cluster_profile: configs/cluster_profiles/hetero5.yaml
 repetitions: 5
