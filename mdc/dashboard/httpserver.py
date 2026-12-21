@@ -52,7 +52,6 @@ VERSIONS = frozenset({"HTTP/1.0", "HTTP/1.1"})
 SINGLE_HEADERS = frozenset({"host", "content-length", "cookie", "origin"})
 HTTP2_PREFACE = b"PRI * HTTP/2.0"
 HTTP_CLIENT_ERROR = 400
-HTTP_SERVER_ERROR = 500
 
 REASONS: dict[int, str] = {
     101: "Switching Protocols",

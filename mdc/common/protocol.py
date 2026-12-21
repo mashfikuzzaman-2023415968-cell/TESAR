@@ -63,7 +63,6 @@ MAX_JSON_DEPTH = 8  # spec S.5.2
 MAX_INT_DIGITS = 20  # enough for any 64-bit value; blocks huge-int parsing cost
 MAX_ARRAY_NDIM = 3  # spec S.5.4
 MAX_ARRAY_DIM = 16384
-SHA256_HEX_LEN = 64
 
 # Message types (spec 6.2). Direction: C = coordinator, W = worker.
 CHALLENGE = "CHALLENGE"  # C->W

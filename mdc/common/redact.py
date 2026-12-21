@@ -99,6 +99,7 @@ class RedactingFilter(logging.Filter):
     """Logging filter that redacts the final message and exception text."""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        """Redact ``record`` in place and let it through."""
         redact_record(record)
         return True
 

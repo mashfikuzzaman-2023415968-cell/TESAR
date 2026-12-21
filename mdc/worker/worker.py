@@ -48,7 +48,7 @@ import ssl
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -873,8 +873,3 @@ class Session:
 def _peer(target: tuple[str, int]) -> str:
     host, port = target
     return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
-
-
-def with_options(options: WorkerOptions, **changes: Any) -> WorkerOptions:
-    """A copy of ``options`` with some fields changed (tests, local mode)."""
-    return replace(options, **changes)
