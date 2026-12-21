@@ -19,7 +19,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 11 | Sara | `phase-11-dashboard` | done |
 | 12 | Sara | `phase-12-deployment` | done |
 | 13 | Sara | `phase-13-experiments` | done |
-| 14 | Sara | `phase-14-final` | — |
+| 14 | Sara | `phase-14-final` | awaiting manual test session |
 
 ---
 
@@ -1112,3 +1112,66 @@ Main results (`docs/results/README.md` has intervals and limits):
 - Coverage: 95.7%
 - Test functions: 1142 (+30 this phase); test cases run: 2106
 <!-- /gate:phase-13 -->
+
+---
+
+## Phase 14 — Documentation, compliance report, demo and final manual testing
+
+**Owner:** Sara · **Branch:** `phase-14-final` · **Status:** built; the manual test session is open
+
+### Built
+- `docs/REQUIREMENTS_COMPLIANCE.md`, `docs/MANUAL_TEST_PLAN.md`, `docs/DEMO_SCRIPT.md`,
+  `docs/VIVA_NOTES.md`, `docs/USAGE.md`; `README.md` rewritten; `docs/ARCHITECTURE.md` with one
+  task's journey, state machines and design decisions; `SECURITY.md` and the final threat review.
+- `tests/test_soak.py`, `tests/test_code_quality.py`, `tests/test_docs.py`, `scripts/check_docs.py`,
+  gate check P14.
+- Fixed: a job started from the dashboard kept waiting after `Coordinator.stop()`.
+- Unused code removed, missing docstrings added (DECISIONS).
+
+### Tested
+- Soak, 40 rounds, twice: 50 s and 42 s, all 80 outputs correct, 8–9 crashes, 13–19 lost and
+  7–12 timed-out attempts per run, memory +2 and +4 MB, nothing left over.
+- README followed by hand in a clean copy with a new environment on Python 3.14: 5 workers, output
+  correct.
+- Pre-checks of the manual plan with emulated workers in WSL (they do not replace the session):
+  M2 freeze (`SUSPECT` after 3.1 s, `DEAD` after 6.2 s, output correct), M3, M4 kill, coordinator
+  restart (reconnect at the 4th attempt), revocation; M6 (3 of 3 caught, output correct); M9.
+- Demo steps rehearsed through the dashboard's API; figures in `docs/DEMO_SCRIPT.md`.
+- Spec section 12 checklist, read against the code:
+
+| Point | Result |
+|---|---|
+| No blocking work on the event loop | Yes; only small JSON files are written directly. Loop delay under 100 ms is tested |
+| One reader and one write lock per connection | Yes (`protocol.write_frame`, `websocket.WebSocket`) |
+| Every network read has a timeout or can be cancelled | Yes |
+| Background tasks tracked and cancelled | **Fixed in this phase** for dashboard jobs |
+| A result is accepted at most once | Yes |
+| The job cannot hang | Yes, 80 soak jobs |
+| Unknown messages ignored, malformed frames close | Yes (fuzz tests) |
+| Seeded random choices | Yes |
+| Monotonic time everywhere except shown timestamps | Yes; certificate validity and enrollment dates also use wall time by nature |
+| `wait_event` in loops, no `wait_for` | Yes, enforced by a test |
+| Server closes every connection itself | Yes |
+| A NET line for every network action | Yes (`check_requirements.py`) |
+| A stalled client delays nobody | Yes (`test_concurrency.py`) |
+
+### Manual test session
+*Open. Results are recorded here and in `docs/MANUAL_TEST_PLAN.md` by the team.*
+
+### Known issues
+- Not yet tried: two physical laptops, real phones, the result banner in a browser.
+- With default settings a device that first earns trust and then cheats can get wrong results
+  through (E5; seen in 1 of 6 rehearsals). `verification.base_prob` is a decision for the team.
+- `tesar` can be slower than `local` in the first job, while devices are unknown.
+- The paper's sections in `docs/TESAR_ALIGNMENT.md` and the README's "AI assistance" are for the team.
+
+### Future work / research directions
+- **Better starting values for unknown devices,** so that TESAR does not replicate nearly everything
+  in the first job; and checking more often when a wrong result would do more damage.
+- **Several competing offloaders** and incentives for lending a device.
+- **Mobility prediction:** give less work to a device that is about to leave.
+- **Learned failure prediction** from signal strength, battery and past sessions instead of one rate λ.
+- **Radio-level energy measurement** instead of whole-battery current.
+- **Exact re-optimization every few seconds** with the MILP on small instances, compared with the
+  online rule.
+- **A public landing page** for the dashboard.

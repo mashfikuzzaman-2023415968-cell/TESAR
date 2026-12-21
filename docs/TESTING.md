@@ -516,3 +516,21 @@ synthetic results, so they are fast and do not depend on timing.
   formula, and the optimum is never worse than greedy in either unit.
 
 The figures themselves are checked by eye; the tests only prove that they are written.
+
+## Phase 14 — Final documentation, soak test and manual testing
+
+- `tests/test_soak.py` (marker `soak`, no time limit of its own): `MDC_SOAK_ROUNDS` (default 40) jobs
+  one after another on one coordinator, with one honest, one dropping, one flaky, one crashing
+  (restarted by the test) and one dishonest worker. Policies alternate between `tesar` and
+  `round_robin`. Each job must finish within 90 s with correct output and leave no attempt or check
+  open. At the end: the liar is quarantined, memory grew less than 150 MB, and no process, asyncio
+  task or open file is left. The test also fails if no crash, timeout, loss or wrong result occurred,
+  because it would then prove nothing. Run it with `pytest -m soak -s` to see the summary line.
+- `tests/test_code_quality.py` (4): docstrings on modules, classes and public functions, complete
+  type hints, no unfinished-work markers.
+- `tests/test_docs.py` (6 functions, 16 cases): the documents' references and excerpts are valid; broken ones are
+  reported; the quick start is read from the README.
+- `tests/test_dashboard.py` (+1): stopping the coordinator ends a job started from the dashboard.
+- Gate check P14: the README's three quick-start commands in a clean copy with a fresh `HOME`.
+
+What tests cannot show is in `docs/MANUAL_TEST_PLAN.md`: other machines, phones, a real browser.
