@@ -93,6 +93,11 @@ minimize  α · M / M_ref + (1 − α) · κ · Σ_{t,d} x[t,d] · (−ln R[t,d]
 the greedy (TESAR rule simulated on the same predictions) and the optimal objective, and the gap
 between them.
 
+**Unit of the speed term.** `M / M_ref` compares the makespan with the local time of *all* tasks,
+while the online cost compares each tile's time with *one* tile's local time. For a comparison in
+the same unit, `--speed-ref per_task` divides by `M_ref / N` instead. Experiment E7 reports both.
+This is our own choice and is not taken from the paper.
+
 ## Matches
 
 These match the paper's core idea as the spec summarizes it (section 0.2). The paper's own
@@ -146,5 +151,5 @@ equations have not been compared yet; see "to fill in" above.
   (lower and upper bound)? We use an upper bound per device per job.
 - Does the paper consider replication, or only single assignment? Our replication rule is an
   extension and may change the trade-off curve (experiment E2).
-- How large is the greedy-vs-optimal gap on real snapshots across α? `milp_offline` measures it.
-  The first manual runs are in PROGRESS.md (Phase 9).
+- How large is the greedy-vs-optimal gap on real snapshots across α? Experiment E7
+  measures it (`docs/results/README.md`).

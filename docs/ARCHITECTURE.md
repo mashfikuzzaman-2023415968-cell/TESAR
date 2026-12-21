@@ -92,6 +92,17 @@ after it ends.
 | `mdc/calibrate.py` | `cli calibrate-energy`: per device class NNLS fit of measured energy on `compute_s`/`transfer_s`; prints suggestions only |
 | `mdc/worker/__main__.py` `run_diag` | Worker `--diag`: platform, battery, benchmark, beacon (pinned, or any without a join file), TLS pin check or plain TCP connect |
 
+## Experiments (Phase 13)
+
+| File | Role |
+|---|---|
+| `configs/experiments/*.yaml` | E1-E5 and E7: cluster profile, base overrides, matrix, repetitions |
+| `experiments/run_matrix.py` | Checks every matrix point, then runs coordinator and cluster processes one run at a time with a fresh port and temporary state directory; resumable; one `results.csv` row per run |
+| `experiments/plots.py` | Means with 95 % intervals, `summary.csv`, figures as PNG and PDF; for E7 it solves the saved snapshots with `milp_offline` |
+
+They use the system only through its command line, `scripts/local_cluster.py` and the files a run
+writes, so an experiment measures the same program a user runs.
+
 ## One job, step by step
 
 1. `run_job()` builds the job in a thread, starts the reference computation in another thread,

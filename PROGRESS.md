@@ -743,7 +743,8 @@ runs 3.11 (pulp 3). Manual check on one laptop, real CLI, fresh state dir per ru
 - The online TESAR cost and the MILP objective, both as written in the spec, weight speed
   differently (per-task queue-inclusive time / `T_loc` vs makespan / `M_ref`, about `N/2` apart).
   The MILP gap at intermediate α is therefore not purely greedy sub-optimality (DECISIONS.md,
-  Phase 9). This is for the team to reconcile once the paper's objective is known.
+  Phase 9). Resolved in Phase 13 with a per-task unit (`--speed-ref per_task`), to be revisited
+  once the paper's objective is known.
 - Initial replication burst: new workers start at rep 0.5 < 0.9, so early chunks get up to two
   replicas until reputations grow (spec rule as written; bounded by free slots and budgets).
 - Paper sections of `docs/TESAR_ALIGNMENT.md` are still *to fill in* (no PDF).
