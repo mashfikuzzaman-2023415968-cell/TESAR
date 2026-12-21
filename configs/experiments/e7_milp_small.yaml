@@ -1,0 +1,10 @@
+name: e7_milp_small
+cluster_profile: configs/cluster_profiles/hetero_faulty6.yaml
+repetitions: 5
+base_overrides:
+  - job.image_path=data/images/test_1024.png
+  - job.blur_iterations=30
+  - scheduler.policy=tesar
+matrix:
+  scheduler.alpha: [0.0, 0.25, 0.5, 0.75, 1.0]
+timeout_s: 300

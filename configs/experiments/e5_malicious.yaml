@@ -1,0 +1,14 @@
+name: e5_malicious
+cluster_profile: configs/cluster_profiles/hetero_malicious6.yaml
+repetitions: 10
+base_overrides:
+  - job.image_path=data/images/test_1024.png
+  - job.blur_iterations=6
+  - job.base_tile=64
+  - chunking.adaptive=false
+  - chunking.fixed_chunk_tiles=1
+  - scheduler.policy=tesar
+  - scheduler.replication=false
+matrix:
+  verification.base_prob: [0.0, 0.05, 0.2, 0.5, 1.0]
+timeout_s: 300

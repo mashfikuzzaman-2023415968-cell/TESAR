@@ -1,0 +1,9 @@
+name: e1_baselines
+cluster_profile: configs/cluster_profiles/hetero_faulty6.yaml
+repetitions: 5
+base_overrides:
+  - job.image_path=data/images/test_2048.png
+  - job.blur_iterations=60
+matrix:
+  scheduler.policy: [local, round_robin, fastest, most_reliable, tesar]
+timeout_s: 300

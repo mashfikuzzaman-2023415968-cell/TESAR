@@ -1,0 +1,13 @@
+name: e2_alpha_sweep
+cluster_profile: configs/cluster_profiles/hetero_faulty6.yaml
+repetitions: 5
+base_overrides:
+  - job.image_path=data/images/test_2048.png
+  - job.blur_iterations=60
+  - scheduler.policy=tesar
+  - scheduler.allow_local=false
+matrix:
+  scheduler.replication: [false, true]
+  scheduler.alpha: [0.0, 0.25, 0.5, 0.75, 1.0]
+timeout_s: 300
+local_baseline: true

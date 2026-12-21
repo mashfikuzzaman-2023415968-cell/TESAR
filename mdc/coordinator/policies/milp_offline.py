@@ -276,7 +276,8 @@ def score(inst: Instance, assignment: dict[str, str]) -> Score:
         rel += inst.neg_log_r(t, d)
     makespan = max(load[w] / by_id[w].slots for w in by_id)
     mean_rel = rel / len(inst.tasks)
-    objective = inst.alpha * makespan / inst.speed_unit_s() + (1 - inst.alpha) * inst.kappa * mean_rel
+    speed = makespan / inst.speed_unit_s()
+    objective = inst.alpha * speed + (1 - inst.alpha) * inst.kappa * mean_rel
     return Score(objective, makespan, mean_rel)
 
 

@@ -1,0 +1,10 @@
+name: e3_failure_sweep
+cluster_profile: configs/cluster_profiles/hetero5.yaml
+repetitions: 5
+base_overrides:
+  - job.image_path=data/images/test_1024.png
+  - job.blur_iterations=30
+matrix:
+  scheduler.policy: [round_robin, fastest, tesar]
+  cluster.drop-prob: [0.0, 0.1, 0.2, 0.3]
+timeout_s: 300
