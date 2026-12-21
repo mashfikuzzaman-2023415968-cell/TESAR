@@ -670,3 +670,10 @@ and a forged MAC still fail (`test_rotated_secret_works_before_the_registry_poll
 **2026-12-21 — Phase 12 — Result banner text.** The banner icon already shows ✓ or ✗, so the
 text no longer repeats it ("Output correct", "Output incorrect — N pixels differ"). Text-only
 change; it still needs a look in a real browser.
+
+**2026-12-21 — Phase 12 — Seven test ids renamed in `tests/gate_baseline.json`.** The default ids
+of `test_scan_refuses_secrets` contained its key-shaped fixture bytes, which reached the committed
+baseline and failed the forbidden-pattern scan in CI. The cases now have explicit ids; because the
+baseline only ever grows and a vanished id fails the gate, the seven old ids (written by this
+phase's own first gate run, never merged) were replaced by the new ones in the baseline file
+before the gate was run again.
