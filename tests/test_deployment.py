@@ -167,6 +167,17 @@ def test_scan_accepts_the_real_tree() -> None:
         ("admin_token", b"x", "credential file name"),
         ("tls/key.pem", b"x", "credential file name"),
     ],
+    # Explicit ids: the default ones would put the key-shaped bytes into test ids, and from
+    # there into tests/gate_baseline.json, which the forbidden-pattern scan reads.
+    ids=[
+        "join-code",
+        "pem-key",
+        "ec-pem-key",
+        "join-file",
+        "devices-json",
+        "admin-token",
+        "pem-file",
+    ],
 )
 def test_scan_refuses_secrets(name: str, data: bytes, reason: str) -> None:
     if b"%s" in data:
