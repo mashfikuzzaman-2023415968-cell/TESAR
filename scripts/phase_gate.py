@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import csv
 import io
 import json
 import os
@@ -1316,6 +1317,48 @@ def check_p12(gate: Gate) -> str:
     )
 
 
+def check_p13(gate: Gate) -> str:
+    """P13: ``run_matrix.py --dry-run`` on every experiment file; E1 for real with one
+    repetition on a tiny image; ``plots.py`` writes its figures (G.6 P13)."""
+    runner = str(ROOT / "experiments" / "run_matrix.py")
+    configs = sorted((ROOT / "configs" / "experiments").glob("*.yaml"))
+    kinds = {p.stem.partition("_")[0] for p in configs}
+    missing = {"e1", "e2", "e3", "e4", "e5", "e7"} - kinds
+    if missing:
+        raise StepFailed(f"no experiment file for {sorted(missing)}")
+    for path in configs:
+        expect_ok(run(py(runner, str(path), "--dry-run"), timeout=60), f"dry run of {path.name}")
+    with tempfile.TemporaryDirectory() as tmp:
+        tiny = run(
+            py(
+                runner,
+                str(ROOT / "configs" / "experiments" / "e1_baselines.yaml"),
+                "--repetitions",
+                "1",
+                "--set",
+                "job.image_path=data/images/test_512.png",
+                "--set",
+                "job.blur_iterations=2",
+                "--runs-dir",
+                tmp,
+            ),
+            timeout=600,
+        )
+        expect_ok(tiny, "E1 on a tiny image")
+        exp_dir = Path(tmp) / "e1_baselines"
+        with (exp_dir / "results.csv").open(newline="", encoding="utf-8") as fh:
+            rows = list(csv.DictReader(fh))
+        bad = [r["point_id"] for r in rows if (r["status"], r["output_correct"]) != ("ok", "True")]
+        if len(rows) != 5 or bad:  # noqa: PLR2004 - the five policies
+            raise StepFailed(f"E1: {len(rows)} rows, not correct: {bad}")
+        plots = run(py(str(ROOT / "experiments" / "plots.py"), str(exp_dir)), timeout=120)
+        expect_ok(plots, "plots.py")
+        figures = sorted(p.name for p in (exp_dir / "figures").iterdir())
+    if len(figures) != 4:  # noqa: PLR2004 - two figures, PNG and PDF each
+        raise StepFailed(f"plots.py wrote {figures}")
+    return f"{len(configs)} dry runs, E1 with 5 policies correct, {len(figures)} figure files"
+
+
 PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     0: check_p0,
     1: check_p1,
@@ -1330,6 +1373,7 @@ PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     10: check_p10,
     11: check_p11,
     12: check_p12,
+    13: check_p13,
 }
 
 

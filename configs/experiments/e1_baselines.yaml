@@ -1,0 +1,11 @@
+# E1: job time and failed attempts of the five policies.
+# Runtime: 25 runs, 7 min (418 s) on an 8-thread laptop (WSL2). See docs/EXPERIMENTS.md.
+name: e1_baselines
+cluster_profile: configs/cluster_profiles/hetero_faulty6.yaml
+repetitions: 5
+base_overrides:
+  - job.image_path=data/images/test_2048.png
+  - job.blur_iterations=60
+matrix:
+  scheduler.policy: [local, round_robin, fastest, most_reliable, tesar]
+timeout_s: 300

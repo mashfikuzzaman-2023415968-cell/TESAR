@@ -20,6 +20,16 @@ Model (stage-1 tiles only, chunk size 1, independent tasks)::
 tasks, ``N`` = number of tasks. Both terms are linear because the
 reliability term is a sum of ``-ln R`` (see ``tesar.py`` for why).
 
+**Two units for the speed term** (``--speed-ref``). ``total`` (default) is the
+formula above. The online cost, however, measures speed as time per tile over
+one tile's local time, so against ``M_ref`` (all tiles) it weighs speed roughly
+``N`` times more than this objective does, and "greedy vs optimum" then mostly
+measures that mismatch. ``per_task`` divides the makespan by the *mean* local
+time of one task, ``M_ref / N``: the online cost's unit. At alpha 0 and 1 both
+give the same relative gap. This is this system's own choice, not the paper's.
+A difference remains: the greedy rule adds up queue-inclusive times, the MILP
+takes the largest device load.
+
 The greedy TESAR assignment is simulated statically on exactly the same
 predictions (queue wait = load so far / slots), and both assignments are
 scored with the MILP objective, so the optimum is never worse than greedy
@@ -29,7 +39,7 @@ solution and status). Bytes are raw (compression 1.0) on both sides.
 Usage::
 
     python -m mdc.coordinator.policies.milp_offline --snapshot runs/latest/snapshot.json \
-        --alpha 0.5 [--kappa 10] [--max-tasks 60] [--time-limit-s 30]
+        --alpha 0.5 [--kappa 10] [--max-tasks 60] [--time-limit-s 30] [--speed-ref per_task]
 
 ``pulp`` (with the ``highspy`` solver) is optional: without it the CLI says
 so and exits with status 3, and the tests that need it skip. pulp 3 and 4
@@ -61,6 +71,7 @@ EXIT_BAD_INPUT = 2
 EXIT_NO_PULP = 3
 OPTIMAL = 1  # pulp status code for "Optimal" (LpStatusOptimal in pulp 3, LpSolveStatus in 4)
 MIN_LOG_R = 1e-6
+SPEED_REFS = ("total", "per_task")
 
 
 class MilpError(ValueError):
@@ -110,6 +121,7 @@ class Instance:
     energy: EnergyConfig
     local_speed: dict[str, float] = field(default_factory=dict)
     local_bench_ms_per_unit: float = 1.0
+    speed_ref: str = "total"
 
     def compute_s(self, t: Task, d: Device) -> float:
         """Compute seconds of ``t`` on ``d``."""
@@ -145,6 +157,10 @@ class Instance:
     def m_ref(self) -> float:
         """Total local time of all tasks (normalizes the makespan term)."""
         return max(1e-9, sum(self.local_s(t) for t in self.tasks))
+
+    def speed_unit_s(self) -> float:
+        """What the makespan is divided by: ``M_ref``, or ``M_ref / N`` for ``per_task``."""
+        return self.m_ref() / len(self.tasks) if self.speed_ref == "per_task" else self.m_ref()
 
 
 @dataclass(frozen=True)
@@ -192,6 +208,7 @@ def load_instance(
     alpha: float | None = None,
     kappa: float | None = None,
     max_tasks: int = DEFAULT_MAX_TASKS,
+    speed_ref: str = "total",
 ) -> Instance:
     """Build an :class:`Instance` from a ``snapshot.json`` dict.
 
@@ -202,6 +219,8 @@ def load_instance(
     """
     if max_tasks < 1:
         raise MilpError("max_tasks must be >= 1")
+    if speed_ref not in SPEED_REFS:
+        raise MilpError(f"speed_ref must be one of {SPEED_REFS}")
     scheduler = snapshot.get("scheduler") or {}
     energy_cfg = EnergyConfig(**(snapshot.get("energy") or {}))
     floor = _num(snapshot.get("min_battery_pct"), 0.0)
@@ -243,7 +262,7 @@ def load_instance(
     k = _num(kappa if kappa is not None else scheduler.get("kappa"), 10.0)
     if not 0.0 <= a <= 1.0:
         raise MilpError("alpha must be in [0, 1]")
-    return Instance(devices, tasks, a, k, energy_cfg, local_speed, local_bench)
+    return Instance(devices, tasks, a, k, energy_cfg, local_speed, local_bench, speed_ref)
 
 
 def score(inst: Instance, assignment: dict[str, str]) -> Score:
@@ -257,7 +276,8 @@ def score(inst: Instance, assignment: dict[str, str]) -> Score:
         rel += inst.neg_log_r(t, d)
     makespan = max(load[w] / by_id[w].slots for w in by_id)
     mean_rel = rel / len(inst.tasks)
-    objective = inst.alpha * makespan / inst.m_ref() + (1 - inst.alpha) * inst.kappa * mean_rel
+    speed = makespan / inst.speed_unit_s()
+    objective = inst.alpha * speed + (1 - inst.alpha) * inst.kappa * mean_rel
     return Score(objective, makespan, mean_rel)
 
 
@@ -337,7 +357,7 @@ def solve_milp(
         for j, d in enumerate(inst.devices)
     )
     problem += (
-        inst.alpha * makespan * (1.0 / inst.m_ref())
+        inst.alpha * makespan * (1.0 / inst.speed_unit_s())
         + (1 - inst.alpha) * inst.kappa * (1.0 / n) * rel_term
     )
     for i, _t in enumerate(inst.tasks):
@@ -374,6 +394,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--kappa", type=float, default=None, help="default: the run's scheduler.kappa")
     p.add_argument("--max-tasks", type=int, default=DEFAULT_MAX_TASKS)
     p.add_argument("--time-limit-s", type=float, default=DEFAULT_TIME_LIMIT_S)
+    p.add_argument(
+        "--speed-ref",
+        choices=SPEED_REFS,
+        default="total",
+        help="divide the makespan by all tasks' local time (spec) or by one task's mean",
+    )
     return p
 
 
@@ -393,7 +419,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_NO_PULP
     try:
         snapshot = strict_json_loads(args.snapshot.read_bytes())
-        inst = load_instance(snapshot, args.alpha, args.kappa, args.max_tasks)
+        inst = load_instance(snapshot, args.alpha, args.kappa, args.max_tasks, args.speed_ref)
         greedy = score(inst, greedy_assignment(inst))
         optimum, status = solve_milp(inst, pulp, args.time_limit_s)
     except (OSError, ProtocolError, ValueError, KeyError, TypeError) as exc:
@@ -402,7 +428,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     best = score(inst, optimum)
     print(
         f"snapshot {args.snapshot}: {len(inst.tasks)} tasks x {len(inst.devices)} devices, "
-        f"alpha={inst.alpha} kappa={inst.kappa}"
+        f"alpha={inst.alpha} kappa={inst.kappa} speed_ref={inst.speed_ref}"
     )
     print(_describe("greedy TESAR", greedy))
     print(_describe("MILP" + (" (optimal)" if status == OPTIMAL else f" (status {status})"), best))

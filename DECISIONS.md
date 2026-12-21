@@ -677,3 +677,43 @@ baseline and failed the forbidden-pattern scan in CI. The cases now have explici
 baseline only ever grows and a vanished id fails the gate, the seven old ids (written by this
 phase's own first gate run, never merged) were replaced by the new ones in the baseline file
 before the gate was run again.
+
+**2026-12-21 — Phase 13 — Greedy against MILP: a per-task unit for the speed term.** Resolves the
+Phase 9 entry "The online cost and the MILP objective weight speed differently". `milp_offline`
+gained `--speed-ref total|per_task`. `total` (default) is the spec's `M / M_ref`, unchanged.
+`per_task` divides the makespan by the mean local time of one task, `M_ref / N`, the unit the online
+cost uses. On four snapshots of earlier runs the gap at α = 0.5 fell from 108–277 % to 16–29 % with
+start reputations, and from 2–55 % to 0–13 % with learned ones. E7 reports `per_task` as its main result
+and `total` beside it. A difference remains by construction: greedy adds queue-inclusive times, the
+MILP takes the largest load. This is our choice, not the paper's; revisit it when the paper's
+objective is known.
+
+**2026-12-21 — Phase 13 — `unused_attempt_s` beside `wasted_work_s`.** `wasted_work_s` (11.3) sums
+compute time that workers reported for unused results. Dropped, crashed and cancelled attempts
+report none, so it was 0 in every pilot run, even with 15 timeouts, and the spec's "wasted work"
+figures would be empty. The runner adds `unused_attempt_s` from `events.jsonl` (time from sending
+to timeout, loss or cancellation) and the figures use it. The 11.3 metric is kept unchanged.
+
+**2026-12-21 — Phase 13 — The runner uses `local_cluster.py` as a module.** Same functions as its
+CLI (`prepare`, `launch` with extra worker options, `stop_all`), but the workers are enrolled before
+the coordinator starts, which avoids two processes creating the certificate and the wait for the
+registry reload. The state directory with every secret is a temporary directory outside `runs/`.
+
+**2026-12-21 — Phase 13 — `--only N` is a matrix point**, numbered as in `--dry-run`, for all its
+repetitions. The spec does not say whether N is a point or a run.
+
+**2026-12-21 — Phase 13 — Extra runner options** `--repetitions`, `--set`, `--runs-dir`: needed by
+the gate's tiny run and useful for trials. Resuming with a changed experiment definition is refused
+(`experiment.json` in the results directory), so two versions never mix in one `results.csv`.
+
+**2026-12-21 — Phase 13 — Wilson interval for the correct-output rate.** The spec's t interval has
+zero width when all runs agree and would claim certainty after ten runs. All other intervals are
+the t interval.
+
+**2026-12-21 — Phase 13 — Design of the experiments.** E2 sets `allow_local=false`: the trusted
+local worker has R = 0.9999, so α = 0 would mean "run everything locally". E2 sweeps α with and
+without replication, because new devices start at reputation 0.5 and nearly every chunk is copied.
+E4 uses `fastest` and `allow_local=false`: the local worker has no added delay and took half the
+tiles in a pilot. E5 turns replication off (free replica comparisons are a second kind of check).
+Image sizes and iterations were set from one-run pilots by run time and by faults occurring, not by
+which policy won, and the files were committed before the full runs.

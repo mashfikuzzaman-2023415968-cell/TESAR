@@ -1,0 +1,101 @@
+run,alpha,speed_ref,reputation,gap_pct,optimal
+alpha-0.0/rep0,0.0,per_task,job start,0.0000,True
+alpha-0.0/rep0,0.0,total,job start,0.0000,True
+alpha-0.0/rep0,0.0,per_task,learned,0.0000,True
+alpha-0.0/rep0,0.0,total,learned,0.0000,True
+alpha-0.25/rep0,0.25,per_task,job start,18.5267,True
+alpha-0.25/rep0,0.25,total,job start,359.3514,True
+alpha-0.25/rep0,0.25,per_task,learned,27.9143,True
+alpha-0.25/rep0,0.25,total,learned,226.3875,True
+alpha-0.5/rep0,0.5,per_task,job start,27.8052,True
+alpha-0.5/rep0,0.5,total,job start,303.8647,True
+alpha-0.5/rep0,0.5,per_task,learned,15.2616,True
+alpha-0.5/rep0,0.5,total,learned,83.3773,True
+alpha-0.75/rep0,0.75,per_task,job start,25.9965,True
+alpha-0.75/rep0,0.75,total,job start,48.5983,True
+alpha-0.75/rep0,0.75,per_task,learned,5.2495,True
+alpha-0.75/rep0,0.75,total,learned,18.1778,True
+alpha-1.0/rep0,1.0,per_task,job start,0.1699,True
+alpha-1.0/rep0,1.0,total,job start,0.1699,True
+alpha-1.0/rep0,1.0,per_task,learned,0.1699,True
+alpha-1.0/rep0,1.0,total,learned,0.1699,True
+alpha-0.0/rep1,0.0,per_task,job start,0.0000,True
+alpha-0.0/rep1,0.0,total,job start,0.0000,True
+alpha-0.0/rep1,0.0,per_task,learned,0.0000,True
+alpha-0.0/rep1,0.0,total,learned,0.0000,True
+alpha-0.25/rep1,0.25,per_task,job start,15.8545,True
+alpha-0.25/rep1,0.25,total,job start,385.2106,True
+alpha-0.25/rep1,0.25,per_task,learned,44.2061,True
+alpha-0.25/rep1,0.25,total,learned,384.0772,True
+alpha-0.5/rep1,0.5,per_task,job start,46.9944,True
+alpha-0.5/rep1,0.5,total,job start,319.3502,True
+alpha-0.5/rep1,0.5,per_task,learned,18.4618,True
+alpha-0.5/rep1,0.5,total,learned,80.5173,True
+alpha-0.75/rep1,0.75,per_task,job start,32.1362,True
+alpha-0.75/rep1,0.75,total,job start,77.5807,True
+alpha-0.75/rep1,0.75,per_task,learned,18.8568,True
+alpha-0.75/rep1,0.75,total,learned,30.5093,True
+alpha-1.0/rep1,1.0,per_task,job start,1.5957,True
+alpha-1.0/rep1,1.0,total,job start,1.5957,True
+alpha-1.0/rep1,1.0,per_task,learned,1.5957,True
+alpha-1.0/rep1,1.0,total,learned,1.5957,True
+alpha-0.0/rep2,0.0,per_task,job start,0.0000,True
+alpha-0.0/rep2,0.0,total,job start,0.0000,True
+alpha-0.0/rep2,0.0,per_task,learned,0.0000,True
+alpha-0.0/rep2,0.0,total,learned,0.0000,True
+alpha-0.25/rep2,0.25,per_task,job start,24.7953,True
+alpha-0.25/rep2,0.25,total,job start,385.7376,True
+alpha-0.25/rep2,0.25,per_task,learned,22.8850,True
+alpha-0.25/rep2,0.25,total,learned,183.0046,True
+alpha-0.5/rep2,0.5,per_task,job start,41.2540,True
+alpha-0.5/rep2,0.5,total,job start,337.7489,True
+alpha-0.5/rep2,0.5,per_task,learned,29.0355,True
+alpha-0.5/rep2,0.5,total,learned,67.8239,True
+alpha-0.75/rep2,0.75,per_task,job start,29.3689,True
+alpha-0.75/rep2,0.75,total,job start,75.6944,True
+alpha-0.75/rep2,0.75,per_task,learned,14.4460,True
+alpha-0.75/rep2,0.75,total,learned,22.5661,True
+alpha-1.0/rep2,1.0,per_task,job start,6.5179,True
+alpha-1.0/rep2,1.0,total,job start,6.5179,True
+alpha-1.0/rep2,1.0,per_task,learned,6.5179,True
+alpha-1.0/rep2,1.0,total,learned,6.5179,True
+alpha-0.0/rep3,0.0,per_task,job start,0.0000,True
+alpha-0.0/rep3,0.0,total,job start,0.0000,True
+alpha-0.0/rep3,0.0,per_task,learned,0.0000,True
+alpha-0.0/rep3,0.0,total,learned,0.0000,True
+alpha-0.25/rep3,0.25,per_task,job start,25.0015,True
+alpha-0.25/rep3,0.25,total,job start,387.6705,True
+alpha-0.25/rep3,0.25,per_task,learned,36.3139,True
+alpha-0.25/rep3,0.25,total,learned,221.4640,True
+alpha-0.5/rep3,0.5,per_task,job start,39.7453,True
+alpha-0.5/rep3,0.5,total,job start,315.4617,True
+alpha-0.5/rep3,0.5,per_task,learned,34.4932,True
+alpha-0.5/rep3,0.5,total,learned,85.8658,True
+alpha-0.75/rep3,0.75,per_task,job start,16.8274,True
+alpha-0.75/rep3,0.75,total,job start,63.0781,True
+alpha-0.75/rep3,0.75,per_task,learned,0.8941,True
+alpha-0.75/rep3,0.75,total,learned,10.0964,True
+alpha-1.0/rep3,1.0,per_task,job start,0.0000,True
+alpha-1.0/rep3,1.0,total,job start,0.0000,True
+alpha-1.0/rep3,1.0,per_task,learned,0.0000,True
+alpha-1.0/rep3,1.0,total,learned,0.0000,True
+alpha-0.0/rep4,0.0,per_task,job start,0.0000,True
+alpha-0.0/rep4,0.0,total,job start,0.0000,True
+alpha-0.0/rep4,0.0,per_task,learned,0.0000,True
+alpha-0.0/rep4,0.0,total,learned,0.0000,True
+alpha-0.25/rep4,0.25,per_task,job start,16.2285,True
+alpha-0.25/rep4,0.25,total,job start,383.4044,True
+alpha-0.25/rep4,0.25,per_task,learned,48.7338,True
+alpha-0.25/rep4,0.25,total,learned,286.0932,True
+alpha-0.5/rep4,0.5,per_task,job start,34.3834,True
+alpha-0.5/rep4,0.5,total,job start,312.9739,True
+alpha-0.5/rep4,0.5,per_task,learned,17.9662,True
+alpha-0.5/rep4,0.5,total,learned,97.7638,True
+alpha-0.75/rep4,0.75,per_task,job start,16.6191,True
+alpha-0.75/rep4,0.75,total,job start,57.5436,True
+alpha-0.75/rep4,0.75,per_task,learned,0.3266,True
+alpha-0.75/rep4,0.75,total,learned,15.1332,True
+alpha-1.0/rep4,1.0,per_task,job start,4.9576,True
+alpha-1.0/rep4,1.0,total,job start,4.9576,True
+alpha-1.0/rep4,1.0,per_task,learned,4.9576,True
+alpha-1.0/rep4,1.0,total,learned,4.9576,True

@@ -524,6 +524,31 @@ def test_milp_respects_energy_budgets() -> None:
     assert sum(inst.e(t, safe) for t in on_safe) <= safe.budget_j + 1e-9  # type: ignore[operator]
 
 
+def test_milp_speed_ref_scales_only_the_speed_term() -> None:
+    n = 8
+    total = milp.load_instance(_snapshot(n))
+    per_task = milp.load_instance(_snapshot(n), speed_ref="per_task")
+    assert total.speed_ref == "total"  # the spec's formula stays the default
+    assignment = milp.greedy_assignment(total)
+    assert milp.greedy_assignment(per_task) == assignment  # the online rule is untouched
+    a, b = milp.score(total, assignment), milp.score(per_task, assignment)
+    speed = total.alpha * a.makespan_s / total.m_ref()
+    assert b.objective - a.objective == pytest.approx((n - 1) * speed)
+    assert (a.makespan_s, a.mean_neg_log_r) == (b.makespan_s, b.mean_neg_log_r)
+    with pytest.raises(milp.MilpError, match="speed_ref"):
+        milp.load_instance(_snapshot(n), speed_ref="nonsense")
+
+
+@needs_pulp
+@pytest.mark.parametrize("alpha", [0.0, 0.5, 1.0])
+def test_milp_per_task_never_worse_than_greedy(alpha: float) -> None:
+    inst = milp.load_instance(_snapshot(8), alpha=alpha, speed_ref="per_task")
+    greedy = milp.score(inst, milp.greedy_assignment(inst))
+    optimum, status = milp.solve_milp(inst, PULP, 30.0)
+    assert status == milp.OPTIMAL
+    assert milp.score(inst, optimum).objective <= greedy.objective + 1e-6
+
+
 @needs_pulp
 def test_milp_cli_on_a_snapshot(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "snapshot.json"

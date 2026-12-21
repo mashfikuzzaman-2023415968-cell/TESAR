@@ -491,3 +491,28 @@ Manual check (WSL, no phone; the physical test is Phase 14): `scripts/package_wo
 (same SHA-256), download over `http.server` with `curl` and `sha256sum -c`, worker `--diag` from
 the unzipped tree against a running coordinator, `coordinator --diag` on a fresh state dir, and
 `calibrate-energy` on the mock-battery runs.
+
+## Phase 13 — Experiment framework and plots
+
+30 new test functions. Except for one small real run they use a fake in place of the processes and
+synthetic results, so they are fast and do not depend on timing.
+
+- `tests/test_experiments.py` (28 functions, 51 cases):
+  - *files:* every shipped experiment parses and all six exist; malformed files (unknown or missing
+    keys, a name that leaves the directory, repeated values, bad worker options) are refused; a bad
+    configuration value, reserved key, missing image or profile is found before anything starts.
+  - *points:* cartesian product and names, the baseline, `cluster.*` keys as worker options and only
+    with a lab-mode profile, `--only`, a dry run that may not start a process.
+  - *running:* repetition-major order, the `results.csv` columns, measured speed-up, resume (finished
+    runs skipped, a failed run's row replaced, a lost row restored), a changed experiment refused,
+    a wrong output kept as a finished run, `unused_attempt_s` from a hand-written event log.
+  - *one real run* of coordinator and cluster: correct output, the right seed, and no join code, key
+    or device registry left in the results.
+  - *statistics:* the t interval against a hand-computed example, no interval for one run, Wilson
+    intervals, failed runs counted but not averaged, estimated speed-up labelled as such.
+  - *figures:* the exact files of each experiment, E7 with a real MILP solve, a clean error without
+    results.
+- `tests/test_policies.py` (+2): `per_task` changes only the speed term, the default stays the spec's
+  formula, and the optimum is never worse than greedy in either unit.
+
+The figures themselves are checked by eye; the tests only prove that they are written.

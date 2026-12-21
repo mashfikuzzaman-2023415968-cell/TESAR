@@ -1,0 +1,15 @@
+# E4: adaptive chunks against one tile per message, with added network delay.
+# Runtime: 30 runs, 3 min (156 s) on an 8-thread laptop (WSL2). See docs/EXPERIMENTS.md.
+name: e4_chunking
+cluster_profile: configs/cluster_profiles/hetero5.yaml
+repetitions: 5
+base_overrides:
+  - job.image_path=data/images/test_2048.png
+  - job.blur_iterations=8
+  - scheduler.policy=fastest
+  - scheduler.allow_local=false
+  - chunking.fixed_chunk_tiles=1
+matrix:
+  chunking.adaptive: [true, false]
+  cluster.net-delay-ms: [0, 20, 80]
+timeout_s: 300

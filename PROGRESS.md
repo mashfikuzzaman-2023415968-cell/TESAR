@@ -18,7 +18,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 10 | Sara | `phase-10-verification` | done |
 | 11 | Sara | `phase-11-dashboard` | done |
 | 12 | Sara | `phase-12-deployment` | done |
-| 13 | Sara | `phase-13-experiments` | — |
+| 13 | Sara | `phase-13-experiments` | done |
 | 14 | Sara | `phase-14-final` | — |
 
 ---
@@ -743,7 +743,8 @@ runs 3.11 (pulp 3). Manual check on one laptop, real CLI, fresh state dir per ru
 - The online TESAR cost and the MILP objective, both as written in the spec, weight speed
   differently (per-task queue-inclusive time / `T_loc` vs makespan / `M_ref`, about `N/2` apart).
   The MILP gap at intermediate α is therefore not purely greedy sub-optimality (DECISIONS.md,
-  Phase 9). This is for the team to reconcile once the paper's objective is known.
+  Phase 9). Resolved in Phase 13 with a per-task unit (`--speed-ref per_task`), to be revisited
+  once the paper's objective is known.
 - Initial replication burst: new workers start at rep 0.5 < 0.9, so early chunks get up to two
   replicas until reputations grow (spec rule as written; bounded by free slots and budgets).
 - Paper sections of `docs/TESAR_ALIGNMENT.md` are still *to fill in* (no PDF).
@@ -1036,3 +1037,78 @@ in WSL (no phone; the physical test is Phase 14), fresh state dir, coordinator o
 - Coverage: 95.7%
 - Test functions: 1112 (+48 this phase); test cases run: 2051
 <!-- /gate:phase-12 -->
+
+## Phase 13 — Experiment framework and plots
+
+**Owner:** Sara · **Branch:** `phase-13-experiments`
+
+### Built
+- `experiments/run_matrix.py`: strict experiment files, every matrix point checked before anything
+  starts, `cluster.<flag>` keys as worker options, one real coordinator and cluster per run with a
+  fresh port and temporary state directory, seeds `42 + rep`, repetition-major order, resume,
+  `results.csv` with all 11.3 metrics, the measured speed-up and `unused_attempt_s`.
+- `experiments/plots.py`: 95 % t intervals (Wilson for the correct-output rate), `summary.csv`, the
+  figures of E1–E5 and E7 as PNG and PDF in the dashboard's colours; for E7 it solves the MILP on
+  every saved snapshot.
+- `configs/experiments/` e1–e5 and e7, with measured runtimes; `docs/EXPERIMENTS.md` (hypotheses
+  written before the full runs); `docs/results/` with figures, summaries and an honest reading.
+- `milp_offline --speed-ref per_task`: the MILP's speed term in the online cost's unit. This settles
+  the Phase 9 known issue; the spec's formula stays the default.
+- Phase check P13 in the gate.
+
+### Tested
+See `docs/TESTING.md` (Phase 13): 30 new test functions. Real runs, one laptop, nothing in parallel:
+- All six experiments: 245 runs, 0 failed, one `results.csv` row per run, 45 min in total. Each
+  command run again skipped every run.
+- Interrupted with Ctrl+C after 2 of 5 runs and resumed: 2 skipped, 3 run, 5 rows. Three further
+  interrupts at other moments left no process and no temporary directory.
+- Every figure looked at; overlapping labels, ticks and bars fixed.
+
+Main results (`docs/results/README.md` has intervals and limits):
+- E1: `tesar` 14.5 s, the other offloading policies 11.0–11.6 s, `local` 16.3 s.
+- E2: without replication 3.0 failed attempts per job at α = 0 and 5.0 at α = 1; no measurable effect
+  of α on speed-up. Replication cost 3.5 s per job without clearly fewer failures.
+- E3: with 30 % drops `tesar` 5.0 s, `fastest` 5.9 s, `round_robin` 14.3 s.
+- E4: 68 messages against 307; at 80 ms delay 1.41 s against 2.96 s.
+- E5: correct output in 1 of 10 jobs at the default `base_prob` 0.05, in 10 of 10 at 1.0.
+- E7: greedy within 1.6 % (median) of the optimum at α = 0 and 1, 5–40 % above it in between.
+
+### Known issues
+- The expected α trade-off curve did not appear clearly, and default TESAR was not faster than the
+  simpler policies here. Replication of still unknown devices (reputation 0.5 < 0.9) is the likely
+  cause. No default was changed; this is for the team to decide.
+- `verification.base_prob = 0.05` is weak when two of six workers cheat (E5). Also a team decision.
+- The laptop slowed down during the session (the same local job: 16.3 s in E1, 22.6 s in E2), so
+  absolute times must not be compared between experiments.
+- `wasted_work_s` is 0 in most runs because failed and cancelled attempts report no compute time
+  (DECISIONS); the figures use `unused_attempt_s`.
+- Emulated devices on one CPU: real speed-up needs the phones of Phase 14.
+
+<!-- gate:phase-13 -->
+#### Gate run — Phase 13
+
+**PHASE 13 GATE: PASS** — 2026-12-21T06:27:20+00:00 — branch `phase-13-experiments` — Python 3.12.16
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 2.3s | Python 3.12.16; tools ok; branch phase-13-experiments |
+| 2 compile | PASS | 0.1s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.0s | formatted |
+| 4 lint | PASS | 0.0s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 0.5s | mypy clean |
+| 6 sast | PASS | 1.8s | no medium/high findings |
+| 7 forbidden | PASS | 0.8s | clean; 3 reviewed exemption(s) |
+| 8 isolation | PASS | 0.1s | worker side = stdlib + numpy |
+| 9 requirements | PASS | 0.8s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 4.2s | no known vulnerabilities |
+| 11 unit+prop+integ | PASS | 367.6s | coverage 95.7% (threshold 85%) |
+| 12 security | PASS | 77.1s | security suite green |
+| 13 e2e | PASS | 102.7s | e2e green x1 |
+| 14 perf/soak | PASS | 4.0s | perf ok |
+| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 99%, protocol.py 100%, ratelimit.py 100%, tls.py 100%, validation.py 100%, enrollment.py 100%, verifier.py 99%, auth.py 100%, httpserver.py 100%, websocket.py 100% |
+| 16 skip-guard | PASS | 0.3s | 2106 test cases, 0 skipped (all known); 1142 test functions, +30 this phase (min 11) |
+| 17 phase-checks | PASS | 62.6s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH / P3: worker --diag ok, no secret in output / P4: 512x512 round_robin, 2 workers: output_correct, 20 attempts ok; coordinator + worker NET lines present / P5: kill (chaos.py) + drop workers: output_correct, 72 tasks done once each, 2 lost / 29 timed out recovered / P6: hetero5 + fastest: output_correct, 6 probed, 27 attempts with estimates, tile chunk sizes [8] / P7: hetero_faulty6 + round_robin x1 tile: output_correct, rep_final fast=0.99 slow=0.96 flaky=0.88 dropper=0.87 crasher=0.99 laptop=0.99 / P8: hetero5 + 15% + 15% charging, fastest: output_correct, 29 attempts with predicted_energy_j, 15% worker 0 attempts + 1 worker_ineligible_battery, model energy 1.0 J / P9: hetero5, tesar: output_correct, 47 attempts with cost+purpose (35 costed), 19 replicas / P10: hetero_malicious6, base_prob=1.0: output_correct, quarantined ['gate-w5', 'gate-w6'], 258 checks, 37 repaired / P11: dashboard on a free port: headers ok; 401 without session; 403 without CSRF; 403 foreign Origin; 400 foreign Host; ws refused without session, snapshot first with session / P12: worker zip 37 files, 89468 bytes, identical twice, sha256 de4fd73038610583..., no secrets / P13: 6 dry runs, E1 with 5 policies correct, 4 figure files |
+
+- Coverage: 95.7%
+- Test functions: 1142 (+30 this phase); test cases run: 2106
+<!-- /gate:phase-13 -->

@@ -152,6 +152,15 @@ python -m mdc.worker --diag --join-file phone-a.join --coordinator 192.168.0.10:
 python -m mdc.cli calibrate-energy --runs runs/  # suggested energy constants from measured runs
 ```
 
+Experiments (Phase 13): six experiments measure the policies, the α trade-off, failures, chunking,
+verification and the distance to the MILP optimum, with 95 % confidence intervals. What they ask
+and how to read them: `docs/EXPERIMENTS.md`; first results: `docs/results/README.md`.
+
+```bash
+python experiments/run_matrix.py configs/experiments/e1_baselines.yaml   # --dry-run lists the runs
+python experiments/plots.py runs/e1_baselines                            # figures and summary.csv
+```
+
 Coordinator flags: `--bind HOST`, `--port N`, `--advertise HOST`, `--net-log quiet|normal|verbose`,
 `--no-color`, `--log-level`, `--output-dir DIR`, `--exit-after-job`, `--wait-timeout-s S`,
 `--dashboard-port N`, `--headless`, `--diag`. Results
