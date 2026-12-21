@@ -81,7 +81,7 @@ from mdc.coordinator.security_log import SecurityLog
 log = logging.getLogger(__name__)
 
 MAX_UNEXPECTED = 10
-SERVER_VERSION = "0.1.0"
+SERVER_VERSION = "1.0.0"
 REVOCATION_CHECK_S = 2.0
 
 

@@ -5,6 +5,7 @@ type: software
 authors:
   - name: "Mashfikuzzaman Taeen"
   - name: "Sara"
+version: "1.0.0"
 license: MIT
 repository-code: "https://github.com/mashfikuzzaman-2023415968-cell/TESAR"
 date-released: "2026-12-21"
