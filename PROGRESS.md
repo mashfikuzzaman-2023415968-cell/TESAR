@@ -17,7 +17,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 9 | Sara | `phase-09-tesar-policies` | done |
 | 10 | Sara | `phase-10-verification` | done |
 | 11 | Sara | `phase-11-dashboard` | done |
-| 12 | Sara | `phase-12-deployment` | — |
+| 12 | Sara | `phase-12-deployment` | done |
 | 13 | Sara | `phase-13-experiments` | — |
 | 14 | Sara | `phase-14-final` | — |
 
@@ -954,3 +954,85 @@ found two small issues, fixed before run 2: `WS_CLOSE` reported 1001 for a dropp
 - Coverage: 95.7%
 - Test functions: 1064 (+152 this phase); test cases run: 1994
 <!-- /gate:phase-11 -->
+
+## Phase 12 — Android/Termux deployment, diagnostics and calibration
+
+**Owner:** Sara · **Branch:** `phase-12-deployment`
+
+### Built
+- `scripts/package_worker.py` (+ `package_worker.sh` wrapper): deterministic `dist/mdc-worker.zip`
+  (sorted entries, 1980-01-01 timestamps, fixed modes and compression) with worker code only
+  (`mdc/common` without `config.py`, `mdc/tasks`, `mdc/worker`, `mdc/cli.py`,
+  `requirements-worker.txt`, `termux_setup.sh`, generated `WORKER_README.txt`). It refuses
+  credential file names, join-code values and private keys, writes `mdc-worker.zip.sha256`, and
+  prints the hash and the exact laptop/phone commands. `scripts/termux_setup.sh` per spec.
+- `python -m mdc.coordinator --diag` (`mdc/coordinator/diag.py`): certificate (created if
+  missing) and fingerprint, LAN address and method, all addresses, advertised address, TCP/UDP port
+  availability, firewall hints per OS plus WSL NAT advice, one test beacon per destination; never
+  reads join codes, secrets or the dashboard token.
+- Worker `--diag` extended: listens for beacons and tests a plain TCP connection also without a
+  join file (fingerprint marked "not checked").
+- `python -m mdc.cli calibrate-energy --runs DIR` (`mdc/calibrate.py`): exact two-variable NNLS per
+  device class on the existing measured `compute_s`/`transfer_s`, ≥ 2 samples per class, skips
+  trusted/charging/unmeasured workers, prints suggestions only.
+- Rotation race (Phase 8 known issue) fixed: a bad MAC re-reads a changed device registry and
+  checks once more.
+- `docs/DEPLOYMENT_TERMUX.md` with the network troubleshooting checklist (incl. WSL) and the §8
+  real-device checklist for Phase 14. Result banner text no longer repeats the icon's ✓/✗.
+- Phase check P12 in the gate.
+
+### Tested
+See `docs/TESTING.md` (Phase 12): 46 new test functions (55 cases); the gate counts +48 against
+the Phase 11 baseline because it includes the 2 `test_httpserver.py` tests of PR #13. Manual check
+in WSL (no phone; the physical test is Phase 14), fresh state dir, coordinator on port 50110
+(another coordinator was using 50010):
+- `scripts/package_worker.sh` twice and the P12 check: the same SHA-256 `de4fd730…6f27a91`
+  (37 files, 89 468 bytes). Served with `python -m http.server`, fetched with `curl`,
+  `sha256sum -c` → `mdc-worker.zip: OK`, server stopped.
+- `coordinator --diag`: certificate created now, WSL NAT address `172.27.148.67` (method route)
+  with the mirrored-networking/port-forward hint, 50110 free, test beacon sent to 3 destinations.
+- From the unzipped tree (`python -E -s`, nothing else on the path): worker `--diag` with the join
+  file heard the pinned beacon although a second coordinator was beaconing on the LAN, TLS pin ok;
+  without a join file it reported the *other* coordinator's beacon as "not checked" and a
+  reachable TCP port. The unzipped worker then ran a 512×512 job: 12 tasks, `output_correct: true`.
+- No secret form (hex, base64, join code, `MDC1.`, `PRIVATE KEY`) in either diag's output.
+- `calibrate-energy` on the 10 existing reports (mock batteries): 47 usable samples; suggested
+  phone `p_compute_w` 4.38 / `p_tx_w` 2.07 (current 2 / 1.2), laptop 3.40 / 0 with the note that
+  the data cannot separate compute from transfer. These come from mock currents and only show the
+  tool works; real values need phones (Phase 14).
+
+### Known issues
+- Nothing was run on a real phone (by design: Phase 14). The guide's Termux steps follow the spec
+  and current Termux packaging but are unverified on hardware until then.
+- The result banner text change has not been looked at in a real browser yet.
+- `compute_s`/`transfer_s` cover answered attempts only, so calibrated constants lean slightly high
+  for unreliable devices (DECISIONS).
+
+<!-- gate:phase-12 -->
+#### Gate run — Phase 12
+
+**PHASE 12 GATE: PASS** — 2026-12-21T04:44:06+00:00 — branch `phase-12-deployment` — Python 3.12.16
+
+| Step | Status | Time | Notes |
+|---|---|---|---|
+| 1 environment | PASS | 3.5s | Python 3.12.16; tools ok; branch phase-12-deployment |
+| 2 compile | PASS | 0.1s | mdc, scripts, experiments, tests |
+| 3 format | PASS | 0.1s | formatted |
+| 4 lint | PASS | 0.1s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
+| 5 types | PASS | 0.5s | mypy clean |
+| 6 sast | PASS | 4.1s | no medium/high findings |
+| 7 forbidden | PASS | 1.1s | clean; 3 reviewed exemption(s) |
+| 8 isolation | PASS | 0.3s | worker side = stdlib + numpy |
+| 9 requirements | PASS | 1.5s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 1.5s | no known vulnerabilities |
+| 11 unit+prop+integ | PASS | 321.3s | coverage 95.7% (threshold 85%) |
+| 12 security | PASS | 54.2s | security suite green |
+| 13 e2e | PASS | 97.5s | e2e green x1 |
+| 14 perf/soak | PASS | 2.5s | perf ok |
+| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 100%, protocol.py 100%, ratelimit.py 100%, tls.py 100%, validation.py 100%, enrollment.py 100%, verifier.py 99%, auth.py 100%, httpserver.py 100%, websocket.py 100% |
+| 16 skip-guard | PASS | 0.3s | 2051 test cases, 0 skipped (all known); 1112 test functions, +48 this phase (min 10) |
+| 17 phase-checks | PASS | 37.2s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH / P3: worker --diag ok, no secret in output / P4: 512x512 round_robin, 2 workers: output_correct, 20 attempts ok; coordinator + worker NET lines present / P5: kill (chaos.py) + drop workers: output_correct, 72 tasks done once each, 2 lost / 27 timed out recovered / P6: hetero5 + fastest: output_correct, 6 probed, 27 attempts with estimates, tile chunk sizes [8] / P7: hetero_faulty6 + round_robin x1 tile: output_correct, rep_final fast=0.99 slow=0.95 flaky=0.94 dropper=0.81 crasher=0.99 laptop=0.99 / P8: hetero5 + 15% + 15% charging, fastest: output_correct, 29 attempts with predicted_energy_j, 15% worker 0 attempts + 1 worker_ineligible_battery, model energy 0.9 J / P9: hetero5, tesar: output_correct, 51 attempts with cost+purpose (37 costed), 21 replicas / P10: hetero_malicious6, base_prob=1.0: output_correct, quarantined ['gate-w5', 'gate-w6'], 233 checks, 31 repaired / P11: dashboard on a free port: headers ok; 401 without session; 403 without CSRF; 403 foreign Origin; 400 foreign Host; ws refused without session, snapshot first with session / P12: worker zip 37 files, 89468 bytes, identical twice, sha256 de4fd73038610583..., no secrets |
+
+- Coverage: 95.7%
+- Test functions: 1112 (+48 this phase); test cases run: 2051
+<!-- /gate:phase-12 -->

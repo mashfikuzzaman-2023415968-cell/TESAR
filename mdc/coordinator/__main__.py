@@ -7,6 +7,7 @@
         [--net-log quiet|normal|verbose] [--no-color] [--log-level LEVEL]
         [--headless] [--run-job] [--exit-after-job] [--wait-workers N]
         [--wait-timeout-s 30] [--job-timeout-s S] [--output-dir DIR] [--insecure-dev]
+    python -m mdc.coordinator --diag [--config FILE] [--set key=value ...]
 
 * ``--bind/--port/--advertise/--dashboard-port`` map onto
   ``network.coordinator_bind``, ``network.tcp_port``, ``network.advertise_host``
@@ -19,6 +20,9 @@
 * ``--headless``: no dashboard. Without it (and with ``dashboard.enabled``)
   the dashboard is served on ``dashboard.host:dashboard.port`` (Phase 11).
 * ``--insecure-dev``: allow ``security.tls: false``; only with a loopback bind.
+* ``--diag`` (Phase 12): print certificate (created if missing), interfaces, port
+  availability, firewall hints and a test beacon instead of starting
+  (:mod:`mdc.coordinator.diag`); never prints join codes, secrets or the dashboard token.
 
 Exit status: 0 = job finished with correct output (or served until Ctrl+C),
 1 = job incorrect, failed, timed out or interrupted, 2 = configuration error
@@ -73,6 +77,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--job-timeout-s", type=float, default=None)
     p.add_argument("--output-dir", default=None)
     p.add_argument("--insecure-dev", action="store_true", help="allow tls=false on loopback")
+    p.add_argument(
+        "--diag", action="store_true", help="print network/certificate diagnostics and exit"
+    )
     return p
 
 
@@ -194,6 +201,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_USAGE
+    if args.diag:
+        # Before anything binds a port or creates the output directory.
+        from mdc.coordinator.diag import run_diag  # noqa: PLC0415
+
+        return run_diag(cfg)
     output_dir = Path(args.output_dir or cfg.job.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     setup_logging(cfg.logging.level, output_dir / "coordinator.log")

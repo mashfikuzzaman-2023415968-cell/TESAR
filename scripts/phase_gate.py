@@ -1270,6 +1270,52 @@ def check_p11(gate: Gate) -> str:
     return "dashboard on a free port: " + "; ".join(notes)
 
 
+def check_p12(gate: Gate) -> str:
+    """P12: build the worker zip twice: byte-identical, nothing from the coordinator or the
+    dashboard, and no join code, private key or ``devices.json`` inside (G.6 P12)."""
+    import importlib.util  # noqa: PLC0415
+    import zipfile  # noqa: PLC0415
+
+    spec = importlib.util.spec_from_file_location(
+        "package_worker", ROOT / "scripts" / "package_worker.py"
+    )
+    if spec is None or spec.loader is None:
+        raise StepFailed("cannot load scripts/package_worker.py")
+    pw = importlib.util.module_from_spec(spec)
+    sys.modules["package_worker"] = pw
+    spec.loader.exec_module(pw)
+    with tempfile.TemporaryDirectory() as tmp:
+        first = pw.build_zip(pw.collect_files(ROOT), Path(tmp) / "a" / pw.ZIP_NAME)
+        second = pw.build_zip(pw.collect_files(ROOT), Path(tmp) / "b" / pw.ZIP_NAME)
+        if first.read_bytes() != second.read_bytes():
+            raise StepFailed("worker zip differs between two builds (not deterministic)")
+        digest = pw.sha256_file(first)
+        size = first.stat().st_size
+        with zipfile.ZipFile(first) as zf:
+            names = zf.namelist()
+            found = []
+            for name in names:
+                data = zf.read(name)
+                if name.startswith(("mdc/coordinator/", "mdc/dashboard/")) or name.endswith(
+                    "config.py"
+                ):
+                    found.append(f"{name}: laptop-only file")
+                if name.rsplit("/", 1)[-1] == "devices.json":
+                    found.append(f"{name}: devices.json")
+                if pw.JOIN_CODE_RE.search(data):
+                    found.append(f"{name}: join code")
+                if pw.PEM_KEY_RE.search(data):
+                    found.append(f"{name}: private key")
+    if found:
+        raise StepFailed("worker zip: " + "; ".join(found))
+    if "mdc/worker/__main__.py" not in names:
+        raise StepFailed("worker zip has no mdc/worker/__main__.py")
+    return (
+        f"worker zip {len(names)} files, {size} bytes, identical twice, "
+        f"sha256 {digest[:16]}..., no secrets"
+    )
+
+
 PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     0: check_p0,
     1: check_p1,
@@ -1283,6 +1329,7 @@ PHASE_CHECKS: dict[int, Callable[[Gate], str]] = {
     9: check_p9,
     10: check_p10,
     11: check_p11,
+    12: check_p12,
 }
 
 

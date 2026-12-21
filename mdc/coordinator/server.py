@@ -451,7 +451,14 @@ class Server:
         secret, name, uses_local = self._credential(worker_id)
         nonce_w = A.nonce_from_hex(h["nonce_w"])
         if not A.verify_worker_auth(secret, nonce_c, nonce_w, worker_id, self.fp, h["auth"]):
-            raise HandshakeFailed("auth", "bad MAC")
+            # The secret may have been rotated on disk since our last registry read (the
+            # 2 s poll): re-read and check once more. Only a real file change allows the
+            # second check, so it gives a guesser nothing extra.
+            if uses_local or not self.devices.reload_if_changed():
+                raise HandshakeFailed("auth", "bad MAC")
+            secret, name, uses_local = self._credential(worker_id)
+            if not A.verify_worker_auth(secret, nonce_c, nonce_w, worker_id, self.fp, h["auth"]):
+                raise HandshakeFailed("auth", "bad MAC")
         spoof = trusted_local_decision(uses_local, bool(h["trusted_local"]), conn.peer_ip)
         if spoof is not None:
             self.security_log.emit(

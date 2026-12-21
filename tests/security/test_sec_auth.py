@@ -349,3 +349,31 @@ async def test_device_enrolled_after_start_is_accepted_at_once(
     raw = await connect_raw(read_join_file(enrolled("newcomer")), coord.port)
     assert raw.welcomed
     await raw.close()
+
+
+async def test_rotated_secret_works_before_the_registry_poll(
+    coordinator: StartCoordinator,
+    enrolled: Callable[..., Path],
+    tmp_state_dir: Path,
+    tls_cert: CertInfo,
+) -> None:
+    """A worker rekeyed on disk can connect at once, without waiting for the 2 s reload
+    (the local_cluster rerun race); the old code stays refused and a forged MAC still fails."""
+    coord = await coordinator(revocation_check_s=60.0)  # the periodic reload never runs here
+    old = read_join_file(enrolled("rekeyed-now"))
+    first = await connect_raw(old, coord.port)
+    assert first.welcomed
+    await first.close()
+    new = DeviceRegistry(tmp_state_dir).rotate_secret(
+        "rekeyed-now", old.host, old.port, tls_cert.fingerprint
+    )
+    fresh = await connect_raw(new, coord.port)
+    assert fresh.welcomed
+    await fresh.close()
+    stale = await connect_raw(old, coord.port)
+    assert stale.reply.header["reason"] == "auth"
+    await stale.close()
+    forged = JoinCode(new.host, new.port, new.worker_id, new.name, A.make_secret(), new.fp)
+    raw = await connect_raw(forged, coord.port)
+    assert raw.reply.header["reason"] == "auth"
+    await raw.close()

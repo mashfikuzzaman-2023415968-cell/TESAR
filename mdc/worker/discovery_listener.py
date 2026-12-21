@@ -30,7 +30,7 @@ import logging
 import re
 import socket
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from mdc.common.netlog import NetLog
@@ -55,6 +55,9 @@ class Beacon:
     port: int
     coord_id: str
     name: str
+    # The announced fingerprint; shown by --diag without a join file. Not part of equality:
+    # with a pinned fingerprint it is always equal to the pin anyway.
+    fp: str = field(default="", compare=False)
 
 
 def _beacon_fields_ok(obj: dict[str, Any]) -> bool:
@@ -77,10 +80,11 @@ def _beacon_fields_ok(obj: dict[str, Any]) -> bool:
     )
 
 
-def classify_beacon(data: bytes, expected_fp: str) -> tuple[Beacon | None, str]:
+def classify_beacon(data: bytes, expected_fp: str | None) -> tuple[Beacon | None, str]:
     """``(beacon, "ok")`` for a valid beacon of our pinned coordinator, else
     ``(None, reason)`` with reason ``oversize``, ``bad_json``, ``invalid`` or
-    ``fp_mismatch``. Never raises."""
+    ``fp_mismatch``. ``expected_fp=None`` (``--diag`` without a join file) accepts any
+    well-formed beacon; the worker itself always passes its pin. Never raises."""
     if len(data) > MAX_DATAGRAM:
         return None, "oversize"
     try:
@@ -89,9 +93,12 @@ def classify_beacon(data: bytes, expected_fp: str) -> tuple[Beacon | None, str]:
         return None, "bad_json"
     if not isinstance(obj, dict) or not _beacon_fields_ok(obj):
         return None, "invalid"
-    if not fingerprints_equal(str(obj["fp"]), expected_fp):
+    if expected_fp is not None and not fingerprints_equal(str(obj["fp"]), expected_fp):
         return None, "fp_mismatch"
-    return Beacon(obj["host"], obj["port"], obj.get("coord_id", ""), obj.get("name", "")), "ok"
+    beacon = Beacon(
+        obj["host"], obj["port"], obj.get("coord_id", ""), obj.get("name", ""), str(obj["fp"])
+    )
+    return beacon, "ok"
 
 
 def parse_beacon(data: bytes, expected_fp: str) -> Beacon | None:
@@ -103,7 +110,10 @@ class _BeaconProtocol(asyncio.DatagramProtocol):
     """Collects the first valid beacon; rate-limits processing."""
 
     def __init__(
-        self, expected_fp: str, found: asyncio.Future[Beacon], netlog: NetLog | None = None
+        self,
+        expected_fp: str | None,
+        found: asyncio.Future[Beacon],
+        netlog: NetLog | None = None,
     ) -> None:
         self.expected_fp = expected_fp
         self.found = found
@@ -133,7 +143,7 @@ class _BeaconProtocol(asyncio.DatagramProtocol):
                 sender,
                 "BEACON",
                 coord=beacon.name or "-",
-                fp="ok",
+                fp="ok" if self.expected_fp is not None else "unchecked",
                 at=f"{beacon.host}:{beacon.port}",
             )
         self.found.set_result(beacon)
@@ -180,13 +190,16 @@ def make_listen_socket(port: int, multicast_group: str | None) -> socket.socket:
 
 
 async def listen_for_beacon(
-    expected_fp: str,
+    expected_fp: str | None,
     port: int = 50000,
     multicast_group: str | None = "239.255.77.77",
     timeout_s: float = 10.0,
     netlog: NetLog | None = None,
 ) -> Beacon | None:
-    """Wait up to ``timeout_s`` for the first valid beacon; ``None`` if none came."""
+    """Wait up to ``timeout_s`` for the first valid beacon; ``None`` if none came.
+
+    ``expected_fp=None`` accepts any coordinator's beacon (diagnostics only).
+    """
     loop = asyncio.get_running_loop()
     found: asyncio.Future[Beacon] = loop.create_future()
     sock = make_listen_socket(port, multicast_group)

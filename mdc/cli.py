@@ -22,7 +22,11 @@ Compute commands (Phase 2):
   (exit status 0 if identical, 1 otherwise).
 * ``bench`` — this machine's milliseconds per work unit.
 
-``calibrate-energy`` follows in Phase 12.
+Calibration (Phase 12):
+
+* ``calibrate-energy --runs DIR`` — fit ``p_compute_w``/``p_tx_w`` per device class
+  from the measured energy in every ``report.json`` under DIR and print suggestions
+  next to the current values. Never edits configuration (:mod:`mdc.calibrate`).
 
 Coordinator-only packages (PyYAML, cryptography, Pillow) are imported inside
 the commands that need them, so ``reference --check-hash`` and ``bench`` work
@@ -273,6 +277,21 @@ def cmd_bench(res: _Resources, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_calibrate_energy(res: _Resources, args: argparse.Namespace) -> int:
+    """Print suggested energy constants from measured runs (never edits configuration)."""
+    from dataclasses import asdict
+
+    from mdc.calibrate import calibrate
+
+    runs = Path(args.runs)
+    if not runs.exists():
+        print(f"error: {runs} does not exist", file=sys.stderr)
+        return 1
+    current = {f"energy.{k}": v for k, v in asdict(res.cfg.energy).items() if k.startswith("p_")}
+    print(calibrate(runs, current))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The argument parser (exposed for tests)."""
     parser = argparse.ArgumentParser(prog="python -m mdc.cli", description=__doc__.splitlines()[0])
@@ -314,6 +333,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("b")
     p = add("bench", "measure this machine's ms per work unit")
     p.add_argument("--runs", type=int, default=5)
+    p = add("calibrate-energy", "suggest energy constants from measured runs (prints only)")
+    p.add_argument("--runs", required=True, help="a run directory, or a folder of them")
     return parser
 
 
@@ -327,6 +348,7 @@ COMMANDS: dict[str, Callable[[_Resources, argparse.Namespace], int]] = {
     "reference": cmd_reference,
     "compare": cmd_compare,
     "bench": cmd_bench,
+    "calibrate-energy": cmd_calibrate_energy,
 }
 # Commands that run without loading the YAML configuration (no PyYAML needed).
 NO_CONFIG = frozenset({"bench"})

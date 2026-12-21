@@ -872,8 +872,8 @@
     banner.classList.toggle("banner-bad", !ok);
     $("result-icon").setAttribute("href", ok ? "#icon-check" : "#icon-x");
     $("result-text").textContent = ok
-      ? "✓ Output correct"
-      : "✗ Output incorrect — " + fmt(job.differing_pixels, number0) + " pixels differ";
+      ? "Output correct"
+      : "Output incorrect — " + fmt(job.differing_pixels, number0) + " pixels differ";
     var stats = [
       ["Makespan", fmt(job.makespan_s, number2) + " s"],
       ["Speed-up", job.speedup ? "×" + number2.format(job.speedup) : "—"],

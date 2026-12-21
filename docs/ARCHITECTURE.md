@@ -51,6 +51,7 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
 | `metrics.py` | `report.json` |
 | `local_worker.py` | Ephemeral credential, supervised subprocess, restart with backoff |
 | `beacon.py` | LAN address detection and UDP beacons |
+| `diag.py` | `--diag` (Phase 12): certificate (created if missing), addresses, TCP/UDP port availability, firewall hints per OS (and WSL), one test beacon; runs instead of the coordinator |
 
 ## Dashboard (`mdc/dashboard/`, Phase 11)
 
@@ -81,6 +82,15 @@ state only through the `Backend` protocol, so the HTTP layer is tested against a
 A dashboard job changes six settings of the live config in place and rebuilds the policy
 (`Coordinator.start_dashboard_job`); `job_status` and `display_job` keep the last job visible
 after it ends.
+
+## Deployment and calibration (Phase 12)
+
+| File | Role |
+|---|---|
+| `scripts/package_worker.py` (`.sh` wrapper) | Deterministic `dist/mdc-worker.zip`: worker code only (`mdc/common` without `config.py`, `mdc/tasks`, `mdc/worker`, `mdc/cli.py`), sorted entries, fixed timestamps and modes; refuses credential files, join codes and private keys; writes the `.sha256` and prints the phone commands |
+| `scripts/termux_setup.sh` | Runs on the phone: Python, numpy, Termux:API, wake lock |
+| `mdc/calibrate.py` | `cli calibrate-energy`: per device class NNLS fit of measured energy on `compute_s`/`transfer_s`; prints suggestions only |
+| `mdc/worker/__main__.py` `run_diag` | Worker `--diag`: platform, battery, benchmark, beacon (pinned, or any without a join file), TLS pin check or plain TCP connect |
 
 ## One job, step by step
 

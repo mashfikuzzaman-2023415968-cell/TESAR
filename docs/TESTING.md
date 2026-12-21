@@ -447,3 +447,47 @@ Manual check: the coordinator CLI with the dashboard (`security.lab_mode=true`,
 raw-socket script acting as the browser (login, job start, crash, make malicious, downloads,
 logout). The real-browser pass (themes, drawer, keyboard, phone width, screenshots) is done by
 hand.
+
+## Phase 12 — Android/Termux deployment, diagnostics and calibration
+
+No test needs a phone or this machine's real interfaces: addresses and the OS are injected, ports
+come from the OS (port 0) or are occupied on purpose, and beacons go to a loopback listener.
+46 new test functions (55 cases).
+
+- `tests/test_deployment.py` (16 functions, 22 cases): the exact entry list (spec contents plus
+  `mdc/cli.py`), no `mdc/coordinator/`, `mdc/dashboard/` or `config.py`, fixed timestamps,
+  system and modes, two builds byte-identical, a copy with other modification times builds the
+  same bytes, the `.sha256` file in `sha256sum` format; the secret scan accepts the real tree and
+  refuses a join code (made with `encode_join_code`), PEM private keys and credential file names,
+  a refused build writes nothing and `main` exits 1 naming the file but not the secret; the
+  printed hash and phone commands, `--quiet`, both shell scripts, the README never suggesting
+  HTTP for join codes; and from the **unzipped tree** in a fresh interpreter (`-E -s`, `mdc`
+  proven to come from the tree): importing the worker loads no `yaml`, `PIL`, `cryptography`,
+  coordinator or dashboard module, `python -m mdc.worker --help` runs and
+  `python -m mdc.cli reference --check-hash` prints `MATCH`.
+- `tests/test_coordinator_diag.py` (13, 16): certificate created and then reused with its
+  fingerprint, interfaces and advertised address (also explicit), loopback fallback flagged,
+  TCP/UDP ports free and in use, an unbindable address, dashboard skipped when disabled,
+  firewall hints per OS, the WSL hint and `/proc/version` detection, the test beacon received by a
+  listener with the right host, port and fingerprint, empty `beacon_modes`, and the CLI `--diag`
+  running instead of the coordinator.
+- `tests/test_calibrate.py` (14): exact recovery of known coefficients, a noisy fit, the NNLS clamp
+  to the best face, agreement with a brute-force grid, collinear and all-zero data, the
+  two-sample minimum, idle-energy subtraction, skipped workers with their counted reasons
+  (charging, unmeasured, trusted, malformed, no idle baseline), recursive report discovery and bad
+  files, the printout, and the CLI printing suggestions without changing the config or writing a
+  file.
+- Security: `test_coordinator_diag_never_prints_secrets` (`test_sec_secrets.py`: enrolled device,
+  dashboard token and certificate key, every encoding searched in the output),
+  `test_diag_without_join_file_listens_and_tests_tcp` (`test_sec_worker_safety.py`), and
+  `test_rotated_secret_works_before_the_registry_poll` (`test_sec_auth.py`: the new code works
+  at once, the old code and a forged MAC still fail; fails on the Phase 11 server code).
+
+Phase check P12 (gate step 17) builds the worker zip twice, requires identical bytes and a worker
+entry point, and scans every entry for laptop-only files, `devices.json`, join codes and private
+keys.
+
+Manual check (WSL, no phone; the physical test is Phase 14): `scripts/package_worker.sh` twice
+(same SHA-256), download over `http.server` with `curl` and `sha256sum -c`, worker `--diag` from
+the unzipped tree against a running coordinator, `coordinator --diag` on a fresh state dir, and
+`calibrate-energy` on the mock-battery runs.
