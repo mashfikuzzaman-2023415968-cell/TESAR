@@ -764,3 +764,8 @@ margin was too thin. The slow worker still gets one tile per chunk at 0.3 s. Ass
 the dropper's 20 % drops were random; in one CI run it dropped little and ended at reputation 0.91,
 "not clearly below" the stable 0.99. It now seeds like `local_cluster.py` (1 + index): the dropper ends
 at 0.42 in every run.
+
+**2026-12-21 — After Phase 14 — `test_dashboard_runs_a_job_on_a_real_coordinator` reads until both "finished" and
+`job_finished` arrived.** A CI run failed because the state tick pushed "finished" one message before the
+`job_finished` event: the event's fan-out is queued with `call_soon` and runs one loop iteration
+later. Both messages reach the browser; only the test stopped reading too early. Assertions unchanged.

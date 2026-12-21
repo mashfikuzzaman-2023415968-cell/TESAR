@@ -6,4 +6,4 @@ devices by trading execution speed-up against reliability under energy limits
 (the TESAR idea of Saha et al., 2019).
 """
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"

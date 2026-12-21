@@ -545,21 +545,23 @@ async def test_dashboard_runs_a_job_on_a_real_coordinator(
             assert start.status == 200, start.body
             seen_events: set[str] = set()
             grid_seen = False
+            final: dict[str, Any] | None = None
             async with asyncio.timeout(90):
-                while True:
+                # Until both arrived: the state tick may push "finished" just before the
+                # job_finished event (the event's fan-out runs one loop iteration later).
+                while final is None or "job_finished" not in seen_events:
                     msg = await ws.recv_json(timeout=30)
                     if msg["kind"] == "event":
                         seen_events.add(msg["data"]["type"])
                     elif msg["kind"] == "state":
                         grid_seen = grid_seen or bool(msg["data"].get("tiles"))
-                        if msg["data"]["job"]["status"] == "finished":
+                        if final is None and msg["data"]["job"]["status"] == "finished":
                             final = msg["data"]
-                            break
         finally:
             await ws.close()
         assert {"job_started", "job_finished", "attempt_sent"} <= seen_events
         assert grid_seen
-        assert final["job"]["output_correct"] is True
+        assert final is not None and final["job"]["output_correct"] is True
         assert final["job"]["tiles_done"] == final["job"]["tiles_total"] == 16
         assert coord.cfg.scheduler.policy == "local"
         assert coord.cfg.job.blur_iterations == 2
