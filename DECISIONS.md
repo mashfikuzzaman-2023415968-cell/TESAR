@@ -754,3 +754,8 @@ reserves that label. Helpers used only by tests stay too.
 
 **2026-12-21 — Phase 14 — Status "awaiting manual test session".** `.phase` is 14 so that CI runs the final checks, but
 Phase 14 is complete only when the team has carried out `docs/MANUAL_TEST_PLAN.md`.
+
+**2026-12-21 — After Phase 14 — `test_e2e_chunking` uses a 0.3 s chunk target instead of 0.1 s.** A CI run failed
+because the fast worker got single tiles: its tiles took 38 to 41 ms instead of the calibrated 10 ms,
+so with transfer time no second tile fitted into 0.1 s. The chunking rule was right; the test's
+margin was too thin. The slow worker still gets one tile per chunk at 0.3 s. Assertions unchanged.

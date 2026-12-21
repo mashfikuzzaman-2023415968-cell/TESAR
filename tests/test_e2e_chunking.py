@@ -9,6 +9,10 @@ count is calibrated from this machine's benchmark so that one 128 x 128 tile
 (1024 x 1024 image: 64 tiles) costs about 10 ms on the fast worker whatever the
 CPU speed: with a fixed count the test passed on a throttled laptop and failed
 at full clock speed (every chunk was the maximum because tiles were too cheap).
+The calibration can also be off the other way: on a CI runner one tile took 40 ms
+instead of 10, and with a 0.1 s target the fast worker got single tiles too. A
+0.3 s target leaves room for that (fast: still several tiles) while the slow
+worker (8x compute, ~0.4 s per tile on its shaped link) stays at one.
 The assertions are unchanged.
 """
 
@@ -40,7 +44,7 @@ async def test_fast_worker_gets_bigger_chunks(coordinator, enrolled, worker_proc
     coord = await coordinator(
         "scheduler.policy=fastest",
         "scheduler.allow_local=false",
-        "chunking.target_task_s=0.1",
+        "chunking.target_task_s=0.3",
         "chunking.max_chunk_tiles=8",
         f"job.image_path={REPO / 'data/images/test_1024.png'}",
         f"job.blur_iterations={calibrated_iterations()}",
