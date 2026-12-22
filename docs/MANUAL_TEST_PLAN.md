@@ -18,6 +18,9 @@ You need two laptops, at least two phones with Termux and Termux:API from F-Droi
 lets devices talk to each other (a personal router or phone hotspot; campus Wi-Fi often does not).
 Allow about two to three hours, most of it for the phones.
 
+M2, M3, M6 and M9 were run on 2026-12-23 on one laptop (Linux, Python 3.12) over loopback with emulated
+devices. They say nothing about real phones or Wi-Fi. The other parts are still open.
+
 ## Set up first
 
 Do this before M1 and M8, or no other device can connect.
@@ -51,18 +54,18 @@ blur iterations 64 (about 10 s).
 
 | # | Step | Expected | Actual | P/F | Notes |
 |---|---|---|---|---|---|
-| 1 | Start the coordinator, then `python scripts/local_cluster.py configs/cluster_profiles/hetero5.yaml`; keep laptop B connected | 6 remote devices ACTIVE | | | |
-| 2 | Run a job | Lines of different devices are mixed; output correct | | | |
-| 3 | Run a job and at once freeze one device: `kill -STOP <pid of mid-phone>` (`runs/cluster_pids.json`) | `SUSPECT` after about 3 s, `DEAD` after about 6 s; the others keep sending results; output correct | | | |
-| 4 | `kill -CONT <same pid>` | It reconnects by itself and is ACTIVE again | | | |
+| 1 | Start the coordinator, then `python scripts/local_cluster.py configs/cluster_profiles/hetero5.yaml`; keep laptop B connected | 6 remote devices ACTIVE | 5 emulated devices ACTIVE at once | | Laptop B was not connected: repeat with a sixth, real device |
+| 2 | Run a job | Lines of different devices are mixed; output correct | Results of five workers (one is the local worker) mixed; output correct | P | |
+| 3 | Run a job and at once freeze one device: `kill -STOP <pid of mid-phone>` (`runs/cluster_pids.json`) | `SUSPECT` after about 3 s, `DEAD` after about 6 s; the others keep sending results; output correct | `SUSPECT` after 3.2 s, `DEAD` after 6.2 s; 40 results from the others meanwhile; output correct | P | |
+| 4 | `kill -CONT <same pid>` | It reconnects by itself and is ACTIVE again | ACTIVE again 1.2 s after the signal | P | |
 
 ## M3 Protocol walk-through (R4)
 
 | # | Step | Expected | Actual | P/F | Notes |
 |---|---|---|---|---|---|
-| 1 | Coordinator with `--net-log verbose`, one worker with `--net-log verbose` | `SEND`/`RECV` for every frame on both sides | | | |
-| 2 | Run a small job (`test_512.png`, 2 blur iterations) and follow one `attempt=` number through both consoles, next to `docs/PROTOCOL.md` | `TASK_ASSIGN` sent, received, `TASK_RESULT` sent, received; the coordinator shows the first 8 characters of the number | | | |
-| 3 | Compare the connection's first messages with section 4 of `docs/PROTOCOL.md` | `CHALLENGE`, `HELLO`, `WELCOME`, then `PROBE`, `PROBE_ACK` | | | |
+| 1 | Coordinator with `--net-log verbose`, one worker with `--net-log verbose` | `SEND`/`RECV` for every frame on both sides | First run: no `SEND` line on the coordinator, and `RECV` only for `HELLO`. Fixed; second run: a line for every frame on both sides | P | `DECISIONS.md`, 2026-12-23 |
+| 2 | Run a small job (`test_512.png`, 2 blur iterations) and follow one `attempt=` number through both consoles, next to `docs/PROTOCOL.md` | `TASK_ASSIGN` sent, received, `TASK_RESULT` sent, received; the coordinator shows the first 8 characters of the number | `att_4f591dbe` followed through both consoles; output correct | P | |
+| 3 | Compare the connection's first messages with section 4 of `docs/PROTOCOL.md` | `CHALLENGE`, `HELLO`, `WELCOME`, then `PROBE`, `PROBE_ACK` | Same order on both sides | P | `CHALLENGE` was missing on the coordinator before the fix |
 
 ## M4 Reliability (R5)
 
@@ -88,9 +91,9 @@ After step 5, B needs a new join file under a new name.
 
 | # | Step | Expected | Actual | P/F | Notes |
 |---|---|---|---|---|---|
-| 1 | `python -m mdc.cli enroll --name liar`; start it with `--join-file liar.join --lab-mode --malicious-prob 1.0`, with honest workers connected | It joins like any other device | | | |
-| 2 | Run a job | `VERIFY mismatch`, `STRIKE` twice, `QUARANTINED`, `REPAIR`; output correct | | | |
-| 3 | Restart the liar and run another job | Still quarantined, no tasks | | | |
+| 1 | `python -m mdc.cli enroll --name liar`; start it with `--join-file liar.join --lab-mode --malicious-prob 1.0`, with honest workers connected | It joins like any other device | Joined and ACTIVE | P | |
+| 2 | Run a job | `VERIFY mismatch`, `STRIKE` twice, `QUARANTINED`, `REPAIR`; output correct | Two strikes, `QUARANTINED`, 9 tasks repaired after the quarantine; output correct | P | Two honest workers, 16 blur iterations |
+| 3 | Restart the liar and run another job | Still quarantined, no tasks | Still quarantined, 0 tasks; output correct | P | |
 
 ## M7 Dashboard in a real browser
 
@@ -126,10 +129,10 @@ two phones.
 
 | # | Step | Expected | Actual | P/F | Notes |
 |---|---|---|---|---|---|
-| 1 | Copy a join file, change one character in its middle, start a worker with it | `error: join code …`, exit status 2 | | | |
-| 2 | `chmod 644` on a join file, start a worker with it | Refused: accessible by other users | | | |
-| 3 | `python -m mdc.cli enroll --name x --out x.join --set security.state_dir=/tmp/other-state`, then a worker with `--join-file x.join` and this coordinator's address | `PIN_FAIL certificate does not match the join code`; never joins. The address is banned for 5 minutes after 5 failures, so stop it soon | | | |
-| 4 | `curl -i http://127.0.0.1:8080/api/state` | `401 Unauthorized` | | | |
+| 1 | Copy a join file, change one character in its middle, start a worker with it | `error: join code …`, exit status 2 | `error: join code payload is not valid JSON`, exit status 2 | P | |
+| 2 | `chmod 644` on a join file, start a worker with it | Refused: accessible by other users | Refused: accessible by other users (mode 644), exit status 2 | P | |
+| 3 | `python -m mdc.cli enroll --name x --out x.join --set security.state_dir=/tmp/other-state`, then a worker with `--join-file x.join` and this coordinator's address | `PIN_FAIL certificate does not match the join code`; never joins. The address is banned for 5 minutes after 5 failures, so stop it soon | `PIN_FAIL`; retries with growing delays; never joined | P | Stopped before the 5-failure ban |
+| 4 | `curl -i http://127.0.0.1:8080/api/state` | `401 Unauthorized` | `401 Unauthorized`, also with an invented cookie | P | |
 
 ## M10 Demo rehearsal
 
