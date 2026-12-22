@@ -141,7 +141,17 @@ async def test_invalid_frame_and_verbose_frames(
     assert await raw.closed(5)
     lines = lines_of(stream)
     assert find(lines, "PING") and find(lines, "PONG")
-    assert find(lines, "RECV", msg="HELLO")
+    # Every frame has its SEND or RECV line, from the first message on (spec 6.5).
+    frames = [(ln.event, ln.fields["type"]) for ln in lines if ln.event in ("SEND", "RECV")]
+    assert frames[:5] == [
+        ("SEND", "CHALLENGE"),
+        ("RECV", "HELLO"),
+        ("SEND", "WELCOME"),
+        ("SEND", "PROBE"),
+        ("RECV", "PROBE_ACK"),
+    ]
+    assert frames.count(("SEND", "PING")) == len(find(lines, "PING"))
+    assert frames.count(("RECV", "PONG")) == len(find(lines, "PONG"))
     assert any(line.event == "INVALID" for line in lines)
     assert find(lines, "DISCONNECT")
 

@@ -244,7 +244,7 @@ Worker:
 
 The worker lines start in Phase 3 and the coordinator's in Phase 4 (plus `LISTEN`, `BEACON`,
 `REFUSE`, `TASK_CANCEL`, `INTEGRITY_FAIL`, `INVALID`, `LATE`, `STRIKE`, `HEARTBEAT`, `BYE`,
-`DISCONNECT`, `STOP`; `PING`/`PONG`/`RECV` at verbose). Phase 1 added the coordinator's local
+`DISCONNECT`, `STOP`; `PING`/`PONG`/`SEND`/`RECV` at verbose). Phase 1 added the coordinator's local
 `LAN_IP` line:
 ```
 2026-12-19 14:03:20.001  NET  coord         ·  192.168.0.10           LAN_IP        method=route

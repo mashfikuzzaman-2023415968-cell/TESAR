@@ -103,7 +103,7 @@ Run one layer: `python -m pytest -m security`. Run everything except slow layers
   pixel count checked, self-reported times clamped.
 - `tests/test_coordinator_netlog.py` — the coordinator's console (R6): handshake, STATE, BYE and
   DISCONNECT lines; AUTH_FAIL/REJECT/REFUSE with ban; per-IP refusal reason; INVALID frames;
-  PING/PONG/RECV only at verbose; quiet prints only warnings; HEARTBEAT summary; TASK_ASSIGN,
+  PING/PONG/SEND/RECV only at verbose; quiet prints only warnings; HEARTBEAT summary; TASK_ASSIGN,
   TASK_RESULT, INTEGRITY_FAIL, LATE, TASK_CANCEL, INVALID, STRIKE; every line ≤ 160 characters
   with the important fields first; one stuck connection never delays the others' PINGs; RTT on our
   own clock with fake echoes rejected; beacon first line, 30 s summaries and failure-once; local
