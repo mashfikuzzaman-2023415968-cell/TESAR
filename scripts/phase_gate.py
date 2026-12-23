@@ -297,10 +297,13 @@ def step_audit(gate: Gate) -> str:
     if len(locks) < len(lock_files):
         raise StepFailed("requirements.lock and requirements-worker.lock must both exist")
     args = ["-m", "pip_audit", "--progress-spinner", "off", "--disable-pip", "--require-hashes"]
+    # Pillow's expression evaluator can crash; TESAR never uses it (test_sec_static.py checks)
+    # and no fixed release exists yet. Remove once one does: DECISIONS.md, 2026-12-23.
+    args += ["--ignore-vuln", "CVE-2026-137940"]
     for lock in locks:
         args += ["-r", lock]
     expect_ok(run(py(*args), timeout=900), "pip-audit")
-    return "no known vulnerabilities"
+    return "no known vulnerabilities (CVE-2026-137940 ignored, see DECISIONS.md)"
 
 
 def _pytest(
