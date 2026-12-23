@@ -33,7 +33,8 @@ perfect; the residual risks are listed at the end.
   warnings are collapsed so a flood cannot spam the console.
 - **Static gates**: forbidden-pattern scanner (`scripts/check_forbidden.py`), worker isolation
   (`scripts/check_worker_isolation.py`), lab requirements check (`scripts/check_requirements.py`),
-  bandit, ruff security rules, pinned and hashed dependencies audited with pip-audit.
+  bandit, ruff security rules, pinned and hashed dependencies audited with pip-audit
+  (one reviewed exception, CVE-2026-137940 in Pillow; see `DECISIONS.md`, 2026-12-23).
 
 ## Phase 1 controls (in place)
 

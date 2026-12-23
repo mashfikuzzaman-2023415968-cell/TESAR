@@ -38,7 +38,7 @@ Console (R6): ``LISTEN``/``STOP``, ``ACCEPT``/``REFUSE`` (with connection
 counts and the reason), ``HELLO``, ``WELCOME``, ``REJECT``, ``AUTH_FAIL``,
 ``PROBE``/``PROBE_ACK`` (with the measured bandwidth), ``BYE``,
 ``DISCONNECT`` (session duration and reason), ``INVALID``, and at verbose
-level every received frame (``RECV``) and ``PONG``.
+level every frame (``SEND``, ``RECV``) and ``PONG``.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ from mdc.common import protocol as P
 from mdc.common.config import Config
 from mdc.common.events import EventLogger
 from mdc.common.ids import new_id
-from mdc.common.netlog import FAIL, NetLog, format_bytes, format_ms, format_peer
+from mdc.common.netlog import FAIL, VERBOSE, NetLog, format_bytes, format_ms, format_peer
 from mdc.common.ratelimit import FailureTracker, SlidingCounter
 from mdc.common.safe_names import sanitize_for_log
 from mdc.common.timeutil import monotonic
@@ -131,6 +131,7 @@ class Connection:
     writer: asyncio.StreamWriter
     peer_ip: str
     peer_port: int | None = None
+    netlog: NetLog | None = None
     name: str = ""
     opened_t: float = field(default_factory=monotonic)
     worker_id: str = ""
@@ -151,8 +152,22 @@ class Connection:
         return format_peer(self.peer_ip, self.peer_port)
 
     async def send(self, msg: P.Message) -> int:
-        """Send one frame; returns bytes written."""
-        return int(await P.write_frame(self.writer, msg, self.lock))
+        """Send one frame (a SEND line at verbose level); returns bytes written."""
+        written = int(await P.write_frame(self.writer, msg, self.lock))
+        if self.netlog is not None and self.netlog.enabled(VERBOSE):
+            self.netlog.sent(
+                self.peer, "SEND", type=msg.type, payload=format_bytes(len(msg.payload))
+            )
+        return written
+
+    async def read(self, limits: P.FrameLimits) -> P.Message:
+        """Read one frame (a RECV line at verbose level)."""
+        msg = await P.read_frame(self.reader, limits)
+        if self.netlog is not None and self.netlog.enabled(VERBOSE):
+            self.netlog.received(
+                self.peer, "RECV", type=msg.type, payload=format_bytes(len(msg.payload))
+            )
+        return msg
 
     def close(self) -> None:
         """Drop the connection at once (no TLS close_notify wait)."""
@@ -300,7 +315,7 @@ class Server:
             self._open_total += 1
             self._open_per_ip[ip] = self._open_per_ip.get(ip, 0) + 1
             counted = True
-            conn = Connection(reader, writer, ip, port)
+            conn = Connection(reader, writer, ip, port, self.netlog)
             if self.netlog is not None:
                 self.netlog.conn(
                     shown,
@@ -420,10 +435,8 @@ class Server:
             P.make_message(P.CHALLENGE, nonce=nonce_c.hex(), server_version=SERVER_VERSION)
         )
         challenge_t = monotonic()
-        hello = await P.read_frame(conn.reader, self._limits())
+        hello = await conn.read(self._limits())
         handshake_rtt = monotonic() - challenge_t  # one round trip (+ an HMAC on the worker)
-        if self.netlog is not None:
-            self.netlog.received(conn.peer, "RECV", msg=hello.type, payload=len(hello.payload))
         if hello.type != P.HELLO:
             raise HandshakeFailed("protocol", f"first message was {hello.type}")
         try:
@@ -593,18 +606,10 @@ class Server:
             while not conn.closed:
                 try:
                     async with asyncio.timeout(self.cfg.network.idle_read_timeout_s):
-                        msg = await P.read_frame(conn.reader, self._limits())
+                        msg = await conn.read(self._limits())
                 except TimeoutError:
                     reason = "idle timeout"
                     return
-                if self.netlog is not None and msg.type not in (
-                    P.PONG,
-                    P.TASK_RESULT,
-                    P.PROBE_ACK,
-                ):
-                    self.netlog.received(
-                        conn.peer, "RECV", msg=msg.type, payload=format_bytes(len(msg.payload))
-                    )
                 try:
                     validate_message(msg)
                 except UnknownMessageType:

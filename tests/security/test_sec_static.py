@@ -381,3 +381,10 @@ def test_build_spec_is_excluded_from_every_scan(tmp_path: Path) -> None:
     _write(tmp_path, "TESAR_BUILD_SPEC.md", f"example {code}\n")
     _write(tmp_path, "OTHER.md", f"example {code}\n")
     assert _rules(tmp_path) == ["OTHER.md:committed join code"]
+
+
+def test_imagemath_is_never_used() -> None:
+    """The audit ignores CVE-2026-137940 (DECISIONS.md) only because we never use this module."""
+    files = [p for d in ("mdc", "scripts", "experiments") for p in (REPO / d).rglob("*.py")]
+    assert files
+    assert [p for p in files if "ImageMath" in p.read_text(encoding="utf-8")] == []

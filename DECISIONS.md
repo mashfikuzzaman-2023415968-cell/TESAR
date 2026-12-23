@@ -769,3 +769,20 @@ at 0.42 in every run.
 `job_finished` arrived.** A CI run failed because the state tick pushed "finished" one message before the
 `job_finished` event: the event's fan-out is queued with `call_soon` and runs one loop iteration
 later. Both messages reach the browser; only the test stopped reading too early. Assertions unchanged.
+
+**2026-12-23 — Manual test M3 — The coordinator logs every frame at `--net-log verbose`.** Spec 6.5 asks for a `SEND` or
+`RECV` line per frame on both sides. The coordinator had no `SEND` lines at all, so `CHALLENGE`, the
+first message of every connection, was missing from its console; it printed `RECV` only for `HELLO`
+and rare message types. Sending and reading now go through `Connection.send` and `Connection.read`,
+which log each frame like the worker does. The field is `type=` on both sides (the coordinator used
+`msg=`). The `normal` and `quiet` levels are unchanged.
+
+**2026-12-23 — Dependency audit — One exception: CVE-2026-137940 in Pillow.** The advisory
+(GHSA-rr9w-vmjp-9cg9, published 2026-12-22) affects Pillow 13.0.0, the newest release, and no fixed
+release exists, so the audit fails on every branch. The bug is in `ImageMath`: an integer division
+overflow crashes the process. TESAR never uses that module; it only opens, converts and saves
+images. pip-audit therefore ignores this one identifier and still fails on any other advisory.
+`tests/security/test_sec_static.py::test_imagemath_is_never_used` fails if our code starts using the
+module. This is a deliberate, temporary departure from G.6 rule 1 and from the 2026-12-19 decision
+not to ignore Pillow advisories; that time a fixed release was available and could be adopted.
+**Remove the exception as soon as a fixed Pillow is released, and update the lock files.**
