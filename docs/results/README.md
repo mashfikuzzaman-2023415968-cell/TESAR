@@ -130,6 +130,51 @@ Median distance of the greedy rule from the optimum (all 100 problems were solve
 - **Hypothesis:** confirmed except for one point: at α = 0.25 learned reputations made the gap larger.
 - This is a static comparison on predictions. It does not say that real jobs would be 40 % faster.
 
+## E8: when are backup copies worth it?
+
+A follow-up to E1, on 29 December 2026: 340 runs, none failed, on another laptop (Dell G15, 16 threads,
+Ubuntu 25.04), so its times cannot be compared with those above. 10 runs per point in step 1. Policy
+`tesar`; today's default is a target of 0.9 and at most 2 copies.
+
+**The rule, written before the full runs:** change the default only if, run by run, (1) jobs on the
+unreliable cluster are faster and the interval excludes 0, (2) jobs are not clearly slower without or
+with 20 % drops, and (3) not clearly fewer outputs are correct with two cheaters.
+
+**Step 1: copying less often** (mean job time in seconds, at most 2 copies)
+
+| `reliability_target` | Unreliable cluster | Reliable devices | 20 % drops | Correct with two cheaters |
+|---|---|---|---|---|
+| 0.9 (default) | 7.79 [6.23, 9.35] | 0.85 [0.78, 0.93] | **1.61** [0.68, 2.54] | 3 of 10 |
+| 0.7 | 6.78 [6.11, 7.45] | 0.73 [0.64, 0.82] | 3.88 [3.23, 4.53] | 1 of 10 |
+| 0.45 (no copies were sent) | **5.70** [4.73, 6.67] | **0.51** [0.49, 0.52] | 4.82 [3.64, 6.01] | 3 of 10 |
+| 0.01 (practically never) | 5.75 [5.07, 6.43] | 0.51 [0.49, 0.54] | 3.89 [2.98, 4.81] | 2 of 10 |
+
+- Without copies, jobs were 2.1 s faster on the unreliable cluster [1.0, 3.1], but with 20 % drops they
+  took 3.2 s longer [1.9, 4.5], about three times as long. A lost task costs a timeout of at least 3 s;
+  a copy hides it.
+- So replication is an insurance: it costs a little when devices behave and saves much when many tasks
+  get lost. **Condition 2 fails, the target stays at 0.9.**
+
+**Step 2: at most one copy instead of two** (target 0.9; 20 new runs per point, 10 with cheaters)
+
+| Scenario | 1 copy | 2 copies (default) | Difference, run by run |
+|---|---|---|---|
+| Unreliable cluster | 5.72 s | 6.10 s | −0.38 [−1.12, 0.35] |
+| Reliable devices | 0.76 s | 0.85 s | −0.09 [−0.16, −0.02] |
+| 20 % drops | 2.16 s | 2.58 s | −0.42 [−1.09, 0.26] |
+| Correct with two cheaters | 4 of 10 | 2 of 10 | too few runs to tell |
+
+- One copy was tried because step 1 hinted at it (−1.82 s [−3.67, 0.02]). With new runs most of that
+  gain disappeared. No harm was found, but **condition 1 fails, so the default stays at 2.**
+- The default itself took 7.8 s in step 1 and 6.1 s in step 2: ten runs are not many here.
+- All 280 outputs without cheaters were correct at every setting.
+
+## The paper's formula against ours
+
+At equal speed both formulas chose equally reliable plans. Table, method and limits:
+[`../TESAR_ALIGNMENT.md`](../TESAR_ALIGNMENT.md), section "The two formulas compared"; all values:
+[`paper_formula/summary.csv`](paper_formula/summary.csv).
+
 ## Limits of this run
 
 - **The laptop got slower during the session.** The same local job took 16.3 s in E1 and 22.6 s in E2,
@@ -143,8 +188,9 @@ Median distance of the greedy rule from the optimum (all 100 problems were solve
 
 ## Questions for the team
 
-No default was changed because of these results. They suggest looking at:
+No default was changed because of these results. They suggested looking at:
 
 1. `verification.base_prob`: 0.05 is cheap but weak if several workers may be malicious.
 2. Replication while devices are still unknown: a lower `reliability_target` or a better starting
-   reputation might keep the protection at less cost.
+   reputation might keep the protection at less cost. **Answered by E8:** a lower target does not; the
+   default stays. A better starting reputation is still untested.

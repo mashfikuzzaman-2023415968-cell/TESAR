@@ -1,0 +1,12 @@
+# E8: the same reliability targets on reliable devices and with 20 % silent drops (as E3).
+name: e8_replication_drops
+cluster_profile: configs/cluster_profiles/hetero5.yaml
+repetitions: 10
+base_overrides:
+  - job.image_path=data/images/test_1024.png
+  - job.blur_iterations=30
+  - scheduler.policy=tesar
+matrix:
+  scheduler.reliability_target: [0.9, 0.7, 0.45, 0.01]
+  cluster.drop-prob: [0.0, 0.2]
+timeout_s: 300

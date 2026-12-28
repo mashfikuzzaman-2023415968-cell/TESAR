@@ -1,0 +1,12 @@
+# E8, second step: at most one backup copy instead of two, without and with 20 % silent drops.
+name: e8_one_copy_drops
+cluster_profile: configs/cluster_profiles/hetero5.yaml
+repetitions: 20
+base_overrides:
+  - job.image_path=data/images/test_1024.png
+  - job.blur_iterations=30
+  - scheduler.policy=tesar
+matrix:
+  scheduler.max_replicas: [1, 2]
+  cluster.drop-prob: [0.0, 0.2]
+timeout_s: 300

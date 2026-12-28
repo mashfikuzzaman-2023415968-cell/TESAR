@@ -1,0 +1,14 @@
+# E8: do fewer copies let more wrong results through? Two cheaters in six, default verification.
+name: e8_replication_malicious
+cluster_profile: configs/cluster_profiles/hetero_malicious6.yaml
+repetitions: 10
+base_overrides:
+  - job.image_path=data/images/test_1024.png
+  - job.blur_iterations=6
+  - job.base_tile=64
+  - chunking.adaptive=false
+  - chunking.fixed_chunk_tiles=1
+  - scheduler.policy=tesar
+matrix:
+  scheduler.reliability_target: [0.9, 0.7, 0.45, 0.01]
+timeout_s: 300

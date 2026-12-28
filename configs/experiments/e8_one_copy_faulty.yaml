@@ -1,0 +1,11 @@
+# E8, second step: at most one backup copy instead of two (target 0.9), on the cluster of E1.
+name: e8_one_copy_faulty
+cluster_profile: configs/cluster_profiles/hetero_faulty6.yaml
+repetitions: 20
+base_overrides:
+  - job.image_path=data/images/test_2048.png
+  - job.blur_iterations=60
+  - scheduler.policy=tesar
+matrix:
+  scheduler.max_replicas: [1, 2]
+timeout_s: 300

@@ -132,6 +132,24 @@ and with those learned by the end of the run.
 - **What remains is not only greedy's fault:** the greedy rule adds up queue-inclusive times, the
   MILP takes the largest device load. `gaps.csv` lists every instance.
 
+### E8: When are backup copies worth it? (`e8_replication_*`, `e8_one_copy_*`)
+
+E1 suggested that TESAR loses time on copies for devices it does not know yet. Step 1 varies
+`scheduler.reliability_target` (0.9 to 0.01, where no copies are sent) and, on the unreliable cluster,
+the number of copies. Step 2 compares one copy with two at the default target. Both run in three
+scenarios: `_faulty` (the cluster of E1), `_drops` (reliable devices, then 20 % silent drops) and
+`_malicious` (two cheaters). The rule for changing the default was written before the full runs and is
+in the results. There is no figure, only `summary.csv`.
+
+- **Hypothesis:** fewer copies are faster when little is lost and slower when much is lost.
+- **Runtime:** 340 runs, about 27 min on a 16-thread laptop.
+
+### The paper's formula against ours (`experiments/paper_formula.py`)
+
+After E7, `python experiments/paper_formula.py runs/e7_milp_small` lets both formulas plan the same
+saved jobs and judges the plans by the configured failure rates (about 35 s). Method and result:
+[`TESAR_ALIGNMENT.md`](TESAR_ALIGNMENT.md).
+
 There is no E6 in the specification.
 
 ## Threats to validity
