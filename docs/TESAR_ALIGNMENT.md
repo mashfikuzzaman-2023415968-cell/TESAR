@@ -5,30 +5,70 @@ compute-intensive code offloading in mobile device cloud"* (Multimedia Systems 2
 DOI 10.1007/s00530-017-0563-8). No equation here is attributed to the paper unless it is quoted
 from the paper with its equation number.
 
-**Status (Phase 14):** `docs/paper/saha2019_tesar.pdf` is not in the repository, so the sections
-marked *to fill in* were left for the team to complete by hand from the paper (spec 0.2). Every
-formula below is this system's own. It implements the paper's published core idea as the spec
-summarizes it: choose the donor device for each offloaded code partition by trading execution
-speedup against reliability (reputation), while keeping device energy within a set range. There
-is an exact MILP formulation and an online heuristic.
+**Status:** compared with the paper's text on 2026-12-29. The PDF is under copyright and is not in the
+repository. Numbers in brackets, such as (15), are the paper's equation numbers. The formulas under
+"Our formulation" are this system's own; they implement the paper's idea, not its exact equations.
 
-Vocabulary: the coordinator is the **offloader**; workers are **donor devices**; a tile or chunk
-is an offloaded **code partition**; a policy decision is the **donor selection**; `rep` is the
-donor's **reputation**; `R` is its **reliability** for a task; the per-job energy budget is the
-**energy range** constraint.
+| Paper | This system |
+|---|---|
+| Donee device: needs the work done, runs what cannot be offloaded | The laptop, with its trusted local worker |
+| Cloudlet: collects device information, plans, sends modules, gathers results | The coordinator, on the same laptop |
+| Donor device | Remote worker |
+| Module `m`, dependency graph `G(M, e)` | Task: a tile, a row statistic, or the final assembly |
+| Reputation `Ω_k` | `rep` |
+| Associativity time `λ_k`: how long a device stays in range | Not predicted. **Our `λ` is something else: a failure rate** |
 
-## Paper's problem statement (to fill in)
+## Paper's problem statement
 
-*To fill in from the paper: the system model (offloader, donors, mobile device cloud), the
-assumptions about tasks/code partitions and devices, and the problem as the paper states it.*
+A phone has an application that is too heavy for it. Nearby devices are idle, but differ in speed,
+link, battery and dependability, and the fast ones are not always the dependable ones. The paper asks
+which device should run each part, so that the application finishes early **and** the parts are run
+by devices with a good record, while no device is drained.
 
-## Paper's objective and constraints (to fill in, with equation numbers)
+**System model (its Section 3.1).** Three tiers: the donee, a cloudlet that acts as broker, and the
+donors, all connected through Wi-Fi access points. The application is split into modules with
+dependencies; Algorithm 1 finds each module's parents and the leaf modules. Modules whose inputs are
+ready can run in parallel on different donors.
 
-*To fill in from the paper with its own symbols and equation numbers: the speedup term, the
-reliability term, how they are weighted, the energy constraint and any other constraints. Then
-compare each with "Our formulation" below and, where the spec allows, adjust the configurable
-defaults (`scheduler.alpha`, `scheduler.kappa`, normalization) to match. Record each adjustment
-in DECISIONS.md.*
+**Assumptions we noted**
+
+- Module sizes, device speeds, bandwidths and energy rates are known when the plan is made.
+- Initial reputations are chosen at random, and the time a device stays in range comes from an
+  earlier method that uses mobility history.
+- A failed module is given to another donor. Wrong results are not discussed.
+
+**Its evaluation (Section 4).** An Android application on real devices with a laptop as cloudlet,
+computing prime numbers up to 300,000; 4 to 12 modules, 12 devices, 20 repetitions, `α = 0.6`. It is
+compared with round robin (OMDC), work stealing (Honeybee) and random assignment.
+
+## Paper's objective and constraints
+
+`y_{m,k} = 1` if module `m` runs on device `k`; `k = 0` is the donee.
+
+**Time.** A module's time on a device is sending + computing + returning the result (3)–(6). Its
+completion also waits for its parents (7). The application is finished when its last leaf module is
+(8): `T(r)`. The time on the donee alone is `T(l)` (2).
+
+**Speedup factor (9):** `T(f) = 1 − T(r) / T(l)`, the share of time saved. With our speed-up
+`S = T(l) / T(r)` this is `1 − 1/S`.
+
+**Reputation (10), (11):** after each application,
+`Ω_k ← δ · Ω_k + (1 − δ) · (modules completed by k / modules executed by k)`, with `δ` in [0, 1].
+The total is `Ω_t = Σ Ω_k · y_{m,k}`. The paper writes this sum over devices only; we read it as
+running over all assignments.
+
+**Energy (12)–(14):** each of the three times is multiplied by the device's rate for that activity.
+
+**Objective (15):** maximize `Z = α · T(f) + (1 − α) · Ω_t`.
+
+| Constraint | Meaning | Here |
+|---|---|---|
+| (16) | Every module runs on exactly one device | MILP: yes. Online: replicas are allowed |
+| (17) `T(r) < T(l)` | Offloading must beat the donee alone | Not enforced; the local worker competes as one more device |
+| (18) | Signal strength above a threshold (−80 dB in its tests) | Not read; measured round-trip time and bandwidth enter the time instead |
+| (19) | Energy left after a module stays above a threshold `Ψ` (20 % in its tests) | Battery floor of 20 % before each assignment, and a budget per job |
+| (20) | The module finishes while the device is still in range | Not predicted; heartbeats and retries react instead |
+| (21) | Modules that cannot be offloaded run on the donee | The final assembly runs on the coordinator |
 
 ## Our formulation
 
@@ -100,26 +140,35 @@ This is our own choice and is not taken from the paper.
 
 ## Matches
 
-These match the paper's core idea as the spec summarizes it (section 0.2). The paper's own
-equations have not been compared yet; see "to fill in" above.
-
-- **Donor selection trades execution speedup against reliability.** `speed` is a normalized
-  inverse speedup (`Ts / T_loc`), `rel` comes from reputation, and α sets the trade-off.
-- **Reputation drives reliability.** `R` is built from each donor's reputation.
-- **Energy kept within a range.** No donor on battery is assigned more than its per-job budget,
-  and devices below the battery floor get nothing. This holds in the online policy (live ledger)
-  and in the MILP (budget constraint).
-- **An exact MILP formulation alongside a fast heuristic.** `milp_offline` gives the optimum for
-  small instances, and `tesar` is the online rule that runs every scheduling round.
+- **One weighted sum with α.** α = 1 looks only at speed, α = 0 only at reliability, in both.
+- **The speed term of our MILP is the paper's.** `M / M_ref` is `T(r) / T(l)`, so minimizing
+  `α · M / M_ref` is the same as maximizing `α · T(f)`. This holds for the image tiles the MILP
+  covers.
+- **Reputation from past results.** Successes raise it, failures lower it, and old results fade.
+- **Energy.** Computing and transfer time multiplied by a power per device, and a 20 % battery floor.
+- **An exact MILP.** The paper solves one with the NEOS service; ours uses PuLP and HiGHS.
 
 ## Differences and why
 
+- **The reliability term.** The paper adds up reputations, `Σ Ω_k`. We add up `−ln R`, which stands for
+  the chance that *all* parts succeed, and `R` also falls with the predicted duration. With a plain
+  sum, one very unreliable device can be balanced by several good ones; with `−ln R` it weighs
+  heavily.
+- **Scale.** `T(f)` is at most 1, while `Ω_t` grows with the number of modules, and the paper gives no
+  normalization. We divide by the number of tiles and use `κ`. An α from the paper and an α here
+  are therefore **not the same setting**.
+- **When reputation changes.** The paper updates it when an application ends; we update it after
+  every attempt, and new devices start at 0.5 instead of a random value.
+- **Dependencies.** The paper handles general graphs and lets a child start before its parent has
+  finished. Our graph has fixed stages, and a task starts when its inputs are complete.
 - **Online greedy vs offline MILP.** A live coordinator must decide within milliseconds as tasks
   become ready and workers come and go; an exact MILP per round is too slow and needs future
   knowledge. `tesar` decides one chunk at a time with the current predictions (including the
   queue built in this round). The MILP is solved offline on a snapshot to measure how far the
-  greedy rule is from the optimum on the same predictions.
-- **Measured, not assumed, reputation.** `rep` and λ are learned online from what the
+  greedy rule is from the optimum on the same predictions. The paper describes no such online rule: it
+  solves the MILP, and notes that solving it in real time becomes intractable as modules and devices
+  grow.
+- **Failure rate and per-attempt measurement.** `rep` and λ are learned online from what the
   coordinator observes (accepted results, timeouts on its own clock, lost connections, wrong
   results), per enrolled device, persisting across reconnects within a run.
 - **Form of λ.** A Poisson failure process with rate λ fails an attempt of length T with
@@ -142,14 +191,21 @@ equations have not been compared yet; see "to fill in" above.
 - **Energy measured, not only modelled.** Budgets use the model, but each accepted attempt is
   charged from the battery current the worker reports when available (Phase 8).
 
+## Answered by the paper
+
+- *Does it normalize the two terms as we do?* No, see "Scale" above. It uses `α = 0.6`; our default is
+  0.5. Because the scales differ, this alone is no reason to change `α` or `κ`.
+- *Is its energy rule per task, per job, or a range?* As written, (19) is checked for each module: a
+  lower limit on what is left in the battery. Our budget per job is an addition.
+- *Does it consider replicas?* No, (16) allows one device per module.
+- *What does its trade-off look like?* Completion time was worst at `α = 0`, best at `α = 0.6`, and rose
+  again above that, because fast but unreliable devices caused rescheduling. In our E2 we could not
+  show an effect of α on speed.
+
 ## Open questions
 
-- Does the paper normalize speedup and reliability the same way (`Ts/T_loc` and `−ln R`), and
-  what are its weights? This decides whether `κ = 10` and `α = 0.5` should change (to fill in
-  from the paper).
-- Does the paper's energy constraint apply per task, per device over a job, or as a range
-  (lower and upper bound)? We use an upper bound per device per job.
-- Does the paper consider replication, or only single assignment? Our replication rule is an
-  extension and may change the trade-off curve (experiment E2).
+- Would the paper's own objective (15), run on our snapshots, choose different devices than ours?
+- Is there a best α between 0 and 1 in our system too? E2 used five runs per point on one laptop; a
+  repeat with real devices is needed.
 - How large is the greedy-vs-optimal gap on real snapshots across α? Experiment E7
   measures it (`docs/results/README.md`).
