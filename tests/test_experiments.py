@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import builtins
+import contextlib
 import csv
 import importlib.util
+import itertools
 import json
 import re
 import sys
@@ -30,6 +33,7 @@ def _load(name: str) -> ModuleType:
 
 RM = _load("run_matrix")
 PL = _load("plots")
+PF = _load("paper_formula")
 
 
 def _definition(**changes: Any) -> dict[str, Any]:
@@ -86,7 +90,7 @@ def test_shipped_experiments_are_valid(path: Path) -> None:
 
 
 def test_all_required_experiments_ship() -> None:
-    assert [p.stem.split("_")[0] for p in CONFIGS] == ["e1", "e2", "e3", "e4", "e5", "e7"]
+    assert {p.stem.split("_")[0] for p in CONFIGS} == {"e1", "e2", "e3", "e4", "e5", "e7", "e8"}
 
 
 @pytest.mark.parametrize(
@@ -431,3 +435,51 @@ def test_e7_gaps_and_figure(tmp_path: Path) -> None:
     }
     assert all(float(g["gap_pct"]) >= 0 and g["optimal"] == "True" for g in gaps)
     assert (plan.out_dir / "figures" / "e7_milp_gap.png").is_file()
+
+
+# ---------------------------------------------------------- the paper's objective
+
+
+@pytest.mark.parametrize("alpha", [0.0, 0.6, 0.9, 1.0])
+def test_paper_objective_matches_brute_force(alpha: float) -> None:
+    """Equation (15) with its limit (17), against every possible assignment."""
+    pulp = pytest.importorskip("pulp")
+    inst = PF.milp.load_instance(_snapshot(4), alpha)
+    rep = {d.worker_id: d.rep for d in inst.devices}
+
+    def value(assignment: dict[str, str]) -> float:
+        saved = 1 - PF.milp.score(inst, assignment).makespan_s / inst.m_ref()
+        if saved <= 0:
+            return float("-inf")
+        return float(alpha * saved + (1 - alpha) * sum(rep[w] for w in assignment.values()))
+
+    tasks = [t.task_id for t in inst.tasks]
+    options = itertools.product(rep, repeat=len(tasks))
+    best = max(value(dict(zip(tasks, choice, strict=True))) for choice in options)
+    assert value(PF.solve_paper(inst, pulp)) == pytest.approx(best, abs=1e-4)
+
+
+def test_paper_comparison_from_saved_jobs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("pulp")
+    monkeypatch.setattr(PF, "ALPHAS", [0.0, 1.0])
+    monkeypatch.setattr(PF, "ProcessPoolExecutor", lambda _n: contextlib.nullcontext(builtins))
+    assert PF.main([str(tmp_path)]) == 2
+    for rep in range(2):
+        run_dir = tmp_path / f"rep{rep}"
+        run_dir.mkdir()
+        (run_dir / "snapshot.json").write_text(json.dumps(_snapshot(4)))
+        (run_dir / "report.json").write_text(json.dumps({"per_worker": {}}))
+    assert PF.main([str(tmp_path)]) == 0
+    rows = list(csv.DictReader((tmp_path / "paper_formula.csv").read_text().splitlines()))
+    defaults = [r for r in rows if r["compared_at"].startswith("default")]
+    assert len(defaults) == 6 and all(r["jobs"] == "2" for r in defaults)
+
+
+def test_judge_uses_the_configured_faults_not_the_reputation() -> None:
+    snap = _snapshot(1)
+    snap["workers"][1]["name"] = "dropper-phone"
+    inst = PF.milp.load_instance(snap)
+    _speedup, all_ok = PF.judge(inst, {"t0": snap["workers"][1]["worker_id"]})
+    assert all_ok == pytest.approx(0.8)

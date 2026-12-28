@@ -281,11 +281,25 @@ The session also found two small layout faults in the dashboard, now fixed. What
 
 ## Results
 
-Six experiments with emulated devices on one laptop, 245 runs, means with 95 % confidence intervals. As devices drop more
-results, `round_robin` slows from 1.0 s to 14.3 s while `tesar` stays near 5 s; every one of the 60
+Seven experiments with emulated devices, 585 runs, each experiment on a single laptop, means with 95 %
+confidence intervals. As devices drop more results, `round_robin` slows from 1.0 s to 14.3 s while `tesar` stays near 5 s; every one of the 60
 outputs was correct.
 
 ![E3: job time as the drop probability grows, one line per policy](docs/results/e3_failure_sweep/e3_makespan_vs_failures.png)
+
+**Are backup copies worth it?** They cost a little when devices behave and save much when tasks get
+lost, so they stay on. Mean job time, 10 runs each:
+
+| | With copies (default) | Without |
+|---|---|---|
+| Reliable devices | 0.85 s | **0.51 s** |
+| Unreliable cluster (E1) | 7.8 s | **5.7 s** |
+| 20 % of tasks silently lost | **1.6 s** | 4.8 s |
+
+**Is our formula better than the paper's?** No, and not worse: on 25 saved jobs, with devices whose
+track record is known, both chose equally reliable plans at equal speed. What this project adds is the running system: decisions during the job,
+recovery and verification. Method and limits:
+[docs/TESAR_ALIGNMENT.md](docs/TESAR_ALIGNMENT.md#the-two-formulas-compared).
 
 What did not work as hoped is reported too: on a reliable cluster `tesar` pays for replicas nobody
 needs, and the default sampling rate does not stop two cheaters. All results and their honest
@@ -321,7 +335,7 @@ Details, state machines and one task's full journey: [docs/ARCHITECTURE.md](docs
 | `mdc/dashboard/` | HTTP and WebSocket server, web page |
 | `configs/` | Default configuration, cluster profiles, experiment definitions |
 | `scripts/` | Phase gate, checks, local cluster, fault injection, worker package |
-| `experiments/` | Experiment runner and figures |
+| `experiments/` | Experiment runner, figures, comparison with the paper's formula |
 | `tests/` | Unit, property, integration, end-to-end, security and soak tests |
 | `docs/` | See below |
 | `site/` | The homepage (built static files), published by `.github/workflows/pages.yml` |
@@ -334,6 +348,7 @@ pytest -m soak -s                                                         # 40 j
 python scripts/phase_gate.py --phase "$(cat .phase)"                      # everything CI runs
 python experiments/run_matrix.py configs/experiments/e1_baselines.yaml    # --dry-run lists the runs
 python experiments/plots.py runs/e1_baselines
+python experiments/paper_formula.py runs/e7_milp_small                    # the paper's formula against ours, after E7
 ```
 
 ## Documentation
@@ -355,8 +370,9 @@ python experiments/plots.py runs/e1_baselines
 - The open manual tests: two laptops, a second phone, and walking out of range
   ([docs/MANUAL_TEST_PLAN.md](docs/MANUAL_TEST_PLAN.md))
 - Energy constants calibrated from longer battery measurements
-- Replicas only after a new device has passed its probation checks, so that unknown devices do not
-  slow the first job down (see the E1 results)
+- Better starting reputations, so that unknown devices need fewer backup copies in the first job;
+  simply sending fewer copies did not pass our test (E8)
+- A lower default α, tested in complete jobs
 - Persistent job state, so a job survives a coordinator restart
 - More task types behind a versioned interface
 - A native Android worker app in place of Termux
@@ -372,8 +388,8 @@ may be one that often fails, so TESAR weighs speed-up against reliability, based
 reputation, and keeps each device's energy use within limits. This project implements that idea as a
 running system: a cost per tile with a slider α (1 = only speed, 0 = only reliability), a reputation
 learned from what each device really does, an energy budget per device and job, and an exact offline
-optimum to compare with. The formulas are our own; how they relate to the paper, and what is
-still open, is in [docs/TESAR_ALIGNMENT.md](docs/TESAR_ALIGNMENT.md).
+optimum to compare with. The formulas are our own; in our comparison they were as good as the paper's at
+equal speed, not better. How they relate to the paper, and what is still open, is in [docs/TESAR_ALIGNMENT.md](docs/TESAR_ALIGNMENT.md).
 
 ## Team
 

@@ -1,0 +1,25 @@
+reputation,compared_at,formula,jobs,all_ok,speedup,minus_paper,ci_low,ci_high
+learned,default (alpha 0.6),paper,25,0.571,3.115,,,
+learned,default (alpha 0.5),ours_exact,25,0.5453,3.202,,,
+learned,default (alpha 0.5),ours_live,25,0.3265,5.357,,,
+learned,speed-up >= 2,paper,25,0.6788,,0.0,0.0,0.0
+learned,speed-up >= 2,ours_exact,25,0.655,,-0.0238,-0.0717,0.0241
+learned,speed-up >= 2,ours_live,25,0.6384,,-0.0404,-0.0887,0.0078
+learned,speed-up >= 3,paper,25,0.5917,,0.0,0.0,0.0
+learned,speed-up >= 3,ours_exact,25,0.5832,,-0.0085,-0.0275,0.0104
+learned,speed-up >= 3,ours_live,25,0.5264,,-0.0653,-0.127,-0.0037
+learned,speed-up >= 4,paper,22,0.4411,,0.0,0.0,0.0
+learned,speed-up >= 4,ours_exact,22,0.4416,,0.0005,-0.0005,0.0015
+learned,speed-up >= 4,ours_live,22,0.4474,,0.0063,-0.0167,0.0293
+known,default (alpha 0.6),paper,25,0.9976,5.719,,,
+known,default (alpha 0.5),ours_exact,25,0.9612,5.869,,,
+known,default (alpha 0.5),ours_live,25,0.5493,6.946,,,
+known,speed-up >= 2,paper,25,0.9984,,0.0,0.0,0.0
+known,speed-up >= 2,ours_exact,25,0.9996,,0.0011,0.0006,0.0016
+known,speed-up >= 2,ours_live,25,0.9998,,0.0014,0.0009,0.0019
+known,speed-up >= 3,paper,25,0.9542,,0.0,0.0,0.0
+known,speed-up >= 3,ours_exact,25,0.9548,,0.0006,0.0002,0.001
+known,speed-up >= 3,ours_live,25,0.9556,,0.0014,-0.0114,0.0142
+known,speed-up >= 4,paper,22,0.7642,,0.0,0.0,0.0
+known,speed-up >= 4,ours_exact,22,0.7661,,0.0019,-0.0276,0.0315
+known,speed-up >= 4,ours_live,22,0.7667,,0.0025,-0.0134,0.0185

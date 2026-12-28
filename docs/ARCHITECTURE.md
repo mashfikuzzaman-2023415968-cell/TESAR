@@ -95,7 +95,7 @@ after it ends.
 
 | File | Role |
 |---|---|
-| `configs/experiments/*.yaml` | E1-E5 and E7: cluster profile, base overrides, matrix, repetitions |
+| `configs/experiments/*.yaml` | E1-E5, E7 and E8: cluster profile, base overrides, matrix, repetitions |
 | `experiments/run_matrix.py` | Checks every matrix point, then runs coordinator and cluster processes one run at a time with a fresh port and temporary state directory; resumable; one `results.csv` row per run |
 | `experiments/plots.py` | Means with 95 % intervals, `summary.csv`, figures as PNG and PDF; for E7 it solves the saved snapshots with `milp_offline` |
 

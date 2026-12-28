@@ -43,7 +43,8 @@ From the paper: the problem and the idea, choosing a device by trading speed-up 
 from reputation, with an energy limit, weighted by α and written as a MILP. Our own: the fast online
 rule, `−ln R` instead of a sum of reputations, the failure rate, chunking, replication and
 verification. The paper solves the MILP itself; we use one offline, to check how good our fast rule
-is. → `docs/TESAR_ALIGNMENT.md`
+is. We also compared the two formulas on 25 saved jobs: at equal speed they are equally reliable. So our
+contribution is the running system, not a better formula. → `docs/TESAR_ALIGNMENT.md`
 
 **9. Which reliability mechanisms are there?**
 Heartbeats, a timeout per attempt, retries, reconnects, checksums, replicas, re-checking and a local
@@ -120,7 +121,9 @@ that one succeeds is 90 %. The first result wins.
 **24. Why was TESAR not the fastest in your experiments?**
 In E1 it took 14.5 s, the simpler policies about 11 s. New devices start at reputation 0.5, so at first
 almost everything is sent more than once. Once devices are known this changes: in demo rehearsals a
-second job took 6–8 s against 11 s locally. That was not a controlled experiment.
+second job took 6–8 s against 11 s locally. That was not a controlled experiment. We then tested sending
+fewer copies (E8): faster when little goes wrong, but three times slower when 20 % of the tasks get
+lost. So we kept the copies.
 → `docs/results/README.md`, `docs/DEMO_SCRIPT.md`
 
 **25. Did you find the trade-off the paper describes?**
@@ -163,7 +166,8 @@ Login token, session cookie, a second token for every action against forged requ
 → `mdc/dashboard/auth.py:OriginPolicy`, `mdc/dashboard/auth.py:csrf_matches`
 
 **33. What is the MILP for?**
-It computes the best possible assignment for a saved situation, too slow for live use. In E7 our fast
+It computes the best possible assignment for a saved situation. Live, devices slow down, fail and leave
+while the job runs, so such a plan is soon out of date. In E7 our fast
 rule was optimal or nearly so at both ends of α and typically 5–40 % worse in between.
 → `mdc/coordinator/policies/milp_offline.py:solve_milp`
 

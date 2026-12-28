@@ -127,7 +127,7 @@ python -m mdc.cli calibrate-energy --runs runs/  # suggested energy constants fr
 
 ## Experiments
 
-Six experiments measure the policies, the α trade-off, failures, chunking,
+Seven experiments measure the policies, the α trade-off, failures, chunking, backup copies,
 verification and the distance to the MILP optimum, with 95 % confidence intervals. What they ask
 and how to read them: `docs/EXPERIMENTS.md`; first results: `docs/results/README.md`.
 

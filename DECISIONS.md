@@ -790,3 +790,16 @@ not to ignore Pillow advisories; that time a fixed release was available and cou
 **2026-12-28 — Manual test M7 — Two layout faults in the dashboard.** The status pill showed two dots,
 because the text repeated the dot that the pill already draws; the symbols were removed from the text.
 At 320 px the events search box did not shrink and pushed the page sideways; it now has `min-width: 0`.
+
+**2026-12-29 — Experiment E8 — The replication defaults stay (`reliability_target` 0.9, `max_replicas` 2).** E1 had
+suggested that copies for unknown devices make TESAR slow. The rule for a change was fixed before the
+full runs: clearly faster on the unreliable cluster, not clearly slower without or with 20 % drops, not
+clearly fewer correct outputs with two cheaters. A lower target fails the second condition: without
+copies, jobs with 20 % drops took about three times as long. One copy instead of two fails the first: its gain,
+0.38 s, cannot be told from zero in 20 runs. Numbers: `docs/results/README.md`.
+
+**2026-12-29 — The paper's formula — We keep our own cost.** On 25 saved jobs the paper's objective (15) and
+ours chose equally reliable plans at equal speed (`experiments/paper_formula.py`,
+`docs/TESAR_ALIGNMENT.md`). Ours is not better; it is kept because the online rule, replication and all
+measurements are built on it. The default α also stays at 0.5: a lower value looks promising in this
+comparison but was not tested in complete jobs.

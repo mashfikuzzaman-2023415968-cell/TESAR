@@ -1,0 +1,14 @@
+# E8, second step: at most one backup copy instead of two, with two cheaters in six devices.
+name: e8_one_copy_malicious
+cluster_profile: configs/cluster_profiles/hetero_malicious6.yaml
+repetitions: 10
+base_overrides:
+  - job.image_path=data/images/test_1024.png
+  - job.blur_iterations=6
+  - job.base_tile=64
+  - chunking.adaptive=false
+  - chunking.fixed_chunk_tiles=1
+  - scheduler.policy=tesar
+matrix:
+  scheduler.max_replicas: [1, 2]
+timeout_s: 300

@@ -497,8 +497,8 @@ the unzipped tree against a running coordinator, `coordinator --diag` on a fresh
 30 new test functions. Except for one small real run they use a fake in place of the processes and
 synthetic results, so they are fast and do not depend on timing.
 
-- `tests/test_experiments.py` (28 functions, 51 cases):
-  - *files:* every shipped experiment parses and all six exist; malformed files (unknown or missing
+- `tests/test_experiments.py` (31 functions, 63 cases):
+  - *files:* every shipped experiment parses and all seven exist; malformed files (unknown or missing
     keys, a name that leaves the directory, repeated values, bad worker options) are refused; a bad
     configuration value, reserved key, missing image or profile is found before anything starts.
   - *points:* cartesian product and names, the baseline, `cluster.*` keys as worker options and only
@@ -512,6 +512,8 @@ synthetic results, so they are fast and do not depend on timing.
     intervals, failed runs counted but not averaged, estimated speed-up labelled as such.
   - *figures:* the exact files of each experiment, E7 with a real MILP solve, a clean error without
     results.
+  - *the paper's formula:* its optimum equals a brute-force search over every assignment, plans are judged
+    by the configured faults and not by reputation, and the summary is written from saved jobs.
 - `tests/test_policies.py` (+2): `per_task` changes only the speed term, the default stays the spec's
   formula, and the optimum is never worse than greedy in either unit.
 

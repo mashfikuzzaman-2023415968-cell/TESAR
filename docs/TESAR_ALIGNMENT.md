@@ -153,7 +153,7 @@ This is our own choice and is not taken from the paper.
 - **The reliability term.** The paper adds up reputations, `Σ Ω_k`. We add up `−ln R`, which stands for
   the chance that *all* parts succeed, and `R` also falls with the predicted duration. With a plain
   sum, one very unreliable device can be balanced by several good ones; with `−ln R` it weighs
-  heavily.
+  heavily. In our comparison this made no measurable difference, see "The two formulas compared".
 - **Scale.** `T(f)` is at most 1, while `Ω_t` grows with the number of modules, and the paper gives no
   normalization. We divide by the number of tiles and use `κ`. An α from the paper and an α here
   are therefore **not the same setting**.
@@ -162,8 +162,8 @@ This is our own choice and is not taken from the paper.
 - **Dependencies.** The paper handles general graphs and lets a child start before its parent has
   finished. Our graph has fixed stages, and a task starts when its inputs are complete.
 - **Online greedy vs offline MILP.** A live coordinator must decide within milliseconds as tasks
-  become ready and workers come and go; an exact MILP per round is too slow and needs future
-  knowledge. `tesar` decides one chunk at a time with the current predictions (including the
+  become ready and workers come and go. A small MILP is solved quickly, but its plan is out of date
+  as soon as a device slows down, fails or leaves, and it gets slower as tasks and devices grow. `tesar` decides one chunk at a time with the current predictions (including the
   queue built in this round). The MILP is solved offline on a snapshot to measure how far the
   greedy rule is from the optimum on the same predictions. The paper describes no such online rule: it
   solves the MILP, and notes that solving it in real time becomes intractable as modules and devices
@@ -191,6 +191,34 @@ This is our own choice and is not taken from the paper.
 - **Energy measured, not only modelled.** Budgets use the model, but each accepted attempt is
   charged from the battery current the worker reports when available (Phase 8).
 
+## The two formulas compared
+
+`experiments/paper_formula.py` gives both formulas the same 25 saved jobs of E7 (first 24 tiles, donor
+devices only, same predictions) and judges the plans by the failure rates we *configured* for the
+emulated devices: the chance that every tile succeeds at the first attempt. Using either formula's own
+score would favour that formula.
+
+**At equal speed they are equally good.** For each job we took the best plan each formula finds, over a
+wide range of α, that reaches a given speed-up. Reputations equal to the true success rates:
+
+| Speed-up at least | Paper, exact | Ours, exact | Ours, live rule |
+|---|---|---|---|
+| 2 | 99.8 % | 100.0 % | 100.0 % |
+| 3 | 95.4 % | 95.5 % | 95.6 % |
+| 4 (22 jobs) | 76.4 % | 76.6 % | 76.7 % |
+
+With reputations learned in only one short job, the exact plans did not differ measurably either; the
+live rule was 6.5 points [0.4, 12.7] behind the paper's at a speed-up of 3.
+
+**At the default settings they choose different points.** With known reputations, the paper's formula at
+its α = 0.6 reached a speed-up of 5.7 and 99.8 %; our live rule at α = 0.5 reached 6.9 and 55 %. Our
+default leans towards speed and leaves the rest to replicas and retries, which this comparison does not
+include.
+
+**Limits.** Speeds are predictions, crashes are approximated by a constant rate, one device group, no
+dependencies, and the paper's limits (18) and (20) are left out. All values, with intervals:
+[`results/paper_formula/summary.csv`](results/paper_formula/summary.csv).
+
 ## Answered by the paper
 
 - *Does it normalize the two terms as we do?* No, see "Scale" above. It uses `α = 0.6`; our default is
@@ -204,7 +232,8 @@ This is our own choice and is not taken from the paper.
 
 ## Open questions
 
-- Would the paper's own objective (15), run on our snapshots, choose different devices than ours?
+- Would a lower default α make real jobs safer without costing much time, now that replicas and
+  retries already repair failures? The comparison above suggests testing it.
 - Is there a best α between 0 and 1 in our system too? E2 used five runs per point on one laptop; a
   repeat with real devices is needed.
 - How large is the greedy-vs-optimal gap on real snapshots across α? Experiment E7

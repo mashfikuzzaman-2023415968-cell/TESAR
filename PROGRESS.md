@@ -1171,6 +1171,10 @@ Run by Taeen; details in `docs/MANUAL_TEST_PLAN.md`.
 - The README's "AI assistance" is for the team. (The paper's sections in `docs/TESAR_ALIGNMENT.md` were
   filled in on 2026-12-29.)
 
+- **Follow-up on 2026-12-29.** The paper's formula and ours compared on saved jobs (equally good at equal
+  speed), and experiment E8 on backup copies (340 runs). No default changed: `docs/results/README.md`,
+  `DECISIONS.md`.
+
 ### Future work / research directions
 - **Better starting values for unknown devices,** so that TESAR does not replicate nearly everything
   in the first job; and checking more often when a wrong result would do more damage.
