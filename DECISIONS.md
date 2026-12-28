@@ -786,3 +786,7 @@ images. pip-audit therefore ignores this one identifier and still fails on any o
 module. This is a deliberate, temporary departure from G.6 rule 1 and from the 2026-12-19 decision
 not to ignore Pillow advisories; that time a fixed release was available and could be adopted.
 **Remove the exception as soon as a fixed Pillow is released, and update the lock files.**
+
+**2026-12-28 — Manual test M7 — Two layout faults in the dashboard.** The status pill showed two dots,
+because the text repeated the dot that the pill already draws; the symbols were removed from the text.
+At 320 px the events search box did not shrink and pushed the page sideways; it now has `min-width: 0`.
