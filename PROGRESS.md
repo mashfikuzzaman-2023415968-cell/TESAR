@@ -1168,8 +1168,7 @@ Run by Taeen; details in `docs/MANUAL_TEST_PLAN.md`.
 - With default settings a device that first earns trust and then cheats can get wrong results
   through (E5; seen in 1 of 6 rehearsals). `verification.base_prob` is a decision for the team.
 - `tesar` can be slower than `local` in the first job, while devices are unknown.
-- The README's "AI assistance" is for the team. (The paper's sections in `docs/TESAR_ALIGNMENT.md` were
-  filled in on 2026-12-29.)
+- The paper's sections in `docs/TESAR_ALIGNMENT.md` were filled in on 2026-12-29.
 
 - **Follow-up on 2026-12-29.** The paper's formula and ours compared on saved jobs (equally good at equal
   speed), and experiment E8 on backup copies (340 runs). No default changed: `docs/results/README.md`,

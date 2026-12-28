@@ -45,7 +45,7 @@ discovery, and an HTTP and WebSocket server for the live dashboard.
 - [Tests, gate and experiments](#tests-gate-and-experiments)
 - [Documentation](#documentation)
 - [Roadmap](#roadmap)
-- [Research basis](#research-basis) · [Team](#team) · [AI assistance](#ai-assistance) · [Licence](#licence)
+- [Research basis](#research-basis) · [Team](#team) · [Licence](#licence)
 
 ## Why
 
@@ -397,10 +397,6 @@ equal speed, not better. How they relate to the paper, and what is still open, i
 |---|---|---|
 | Taeen | 0–7 | Tooling, protocol and security, compute kernels, worker, coordinator, failure recovery, network estimates, reputation |
 | Sara | 8–14 | Energy model, TESAR policies and offline optimum, verification, dashboard, phone deployment, experiments, final documentation |
-
-## AI assistance
-
-*To be completed by the team according to the course's rules.*
 
 ## Licence
 
