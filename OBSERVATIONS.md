@@ -29,3 +29,22 @@ Template:
   `--coordinator <laptop-ip>:50010` and forward the port.
 - Research relevance: not modelled by the paper; a deployment detail of laptop-hosted MDCs that
   shows why discovery must stay optional (spec 4.1 item 2).
+
+## 2026-12-28 — A phone on home Wi-Fi has short silences
+- Environment: home router, laptop on 2.4 GHz (signal 57%), Samsung Galaxy A14 (Android 15) as worker.
+- What happened: the phone went `SUSPECT` for 0.4 to 1.5 s several times and recovered. Once, for about
+  30 s, replies took up to 3.2 s; it was marked `DEAD` and rejoined by itself 15 s later.
+- How we detected it: `STATE` and `HEARTBEAT` lines on the coordinator's console.
+- Fix/workaround: none needed; the 3 s and 6 s limits absorbed the short silences, and reconnecting
+  handled the long one. The cause is not known.
+- Research relevance: not checked against the paper yet.
+
+## 2026-12-28 — The screen uses more energy than the work
+- Environment: the same phone, unplugged, three `tesar` jobs with the screen on and three with it off.
+- What happened: about 18.5 J per job with the screen on (3.05 W) and 8.9 J with it off (1.19 W). With
+  the screen off, idle round trips rose to about 250 to 400 ms on average and jobs took longer (7.46 s
+  against 6.06 s). Android did not stop Termux while the phone was locked for about two minutes.
+- How we detected it: `energy_meas_j` in `report.json` and the `HEARTBEAT` lines.
+- Fix/workaround: keep the screen off in energy runs and note its state. The energy constants were not
+  changed: the runs are too short to separate computing from sending.
+- Research relevance: the idle and screen power is outside our model's compute and transfer terms.

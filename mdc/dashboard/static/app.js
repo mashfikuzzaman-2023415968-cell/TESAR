@@ -1489,7 +1489,7 @@
     socket = new WebSocket(scheme + "//" + window.location.host + "/ws");
     socket.addEventListener("open", function () {
       failures = 0;
-      setPill("pill-ok", "● Live");
+      setPill("pill-ok", "Live");
     });
     socket.addEventListener("message", function (msg) {
       var data;
@@ -1519,9 +1519,9 @@
     window.clearInterval(countdownTimer);
     function show() {
       if (failures > OFFLINE_AFTER) {
-        setPill("pill-bad", "○ Offline — retrying in " + remaining + " s");
+        setPill("pill-bad", "Offline — retrying in " + remaining + " s");
       } else {
-        setPill("pill-warn", "◌ Reconnecting… " + remaining + " s");
+        setPill("pill-warn", "Reconnecting… " + remaining + " s");
       }
     }
     show();
@@ -1597,7 +1597,7 @@
       connect();
     }).catch(function (err) {
       if (String(err.message) !== "unauthorized") {
-        setPill("pill-bad", "○ Offline");
+        setPill("pill-bad", "Offline");
         scheduleReconnect();
       }
     });
