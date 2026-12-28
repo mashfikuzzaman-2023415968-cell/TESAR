@@ -361,6 +361,7 @@
   "tests/security/test_sec_static.py::test_committed_join_code_detected",
   "tests/security/test_sec_static.py::test_committed_private_key_detected_but_fixtures_allowed",
   "tests/security/test_sec_static.py::test_exemption_comment_is_listed_not_failed",
+  "tests/security/test_sec_static.py::test_imagemath_is_never_used",
   "tests/security/test_sec_static.py::test_inline_script_in_svg_detected",
   "tests/security/test_sec_static.py::test_inline_style_attribute_banned_in_html",
   "tests/security/test_sec_static.py::test_isolation_allows_stdlib_numpy_and_shared_code",
@@ -2146,6 +2147,6 @@
   "11": 1064,
   "12": 1112,
   "13": 1142,
-  "14": 1154
+  "14": 1155
  }
 }

@@ -1184,28 +1184,28 @@ Run by Taeen; details in `docs/MANUAL_TEST_PLAN.md`.
 <!-- gate:phase-14 -->
 #### Gate run — Phase 14
 
-**PHASE 14 GATE: PASS** — 2026-12-21T09:32:44+00:00 — branch `phase-14-final` — Python 3.12.16
+**PHASE 14 GATE: PASS** — 2026-12-28T18:01:51+00:00 — branch `manual-tests-phone` — Python 3.12.15
 
 | Step | Status | Time | Notes |
 |---|---|---|---|
-| 1 environment | PASS | 2.0s | Python 3.12.16; tools ok; branch phase-14-final |
+| 1 environment | PASS | 0.8s | Python 3.12.15; tools ok; branch manual-tests-phone |
 | 2 compile | PASS | 0.1s | mdc, scripts, experiments, tests |
 | 3 format | PASS | 0.0s | formatted |
 | 4 lint | PASS | 0.0s | E,F,W,I,B,UP,S,SIM,C4,RUF,ASYNC,PL clean |
 | 5 types | PASS | 0.2s | mypy clean |
-| 6 sast | PASS | 1.8s | no medium/high findings |
-| 7 forbidden | PASS | 0.8s | clean; 3 reviewed exemption(s) |
+| 6 sast | PASS | 0.9s | no medium/high findings |
+| 7 forbidden | PASS | 0.3s | clean; 3 reviewed exemption(s) |
 | 8 isolation | PASS | 0.1s | worker side = stdlib + numpy |
-| 9 requirements | PASS | 0.8s | R1 R2 R6 PASS (R3-R5 by tests) |
-| 10 dep-audit | PASS | 2.7s | no known vulnerabilities |
-| 11 unit+prop+integ | PASS | 353.0s | coverage 95.7% (threshold 85%) |
-| 12 security | PASS | 74.2s | security suite green |
-| 13 e2e | PASS | 312.6s | e2e green x3 |
-| 14 perf/soak | PASS | 66.5s | perf ok, soak ok |
-| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 100%, protocol.py 100%, ratelimit.py 100%, tls.py 100%, validation.py 100%, enrollment.py 100%, verifier.py 99%, auth.py 100%, httpserver.py 100%, websocket.py 100% |
-| 16 skip-guard | PASS | 0.3s | 2128 test cases, 0 skipped (all known); 1154 test functions, +12 this phase (min 3) |
-| 17 phase-checks | PASS | 68.2s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH / P3: worker --diag ok, no secret in output / P4: 512x512 round_robin, 2 workers: output_correct, 20 attempts ok; coordinator + worker NET lines present / P5: kill (chaos.py) + drop workers: output_correct, 72 tasks done once each, 2 lost / 26 timed out recovered / P6: hetero5 + fastest: output_correct, 6 probed, 27 attempts with estimates, tile chunk sizes [8] / P7: hetero_faulty6 + round_robin x1 tile: output_correct, rep_final fast=0.99 slow=0.95 flaky=0.91 dropper=0.79 crasher=0.99 laptop=0.99 / P8: hetero5 + 15% + 15% charging, fastest: output_correct, 29 attempts with predicted_energy_j, 15% worker 0 attempts + 1 worker_ineligible_battery, model energy 1.1 J / P9: hetero5, tesar: output_correct, 54 attempts with cost+purpose (42 costed), 26 replicas / P10: hetero_malicious6, base_prob=1.0: output_correct, quarantined ['gate-w5', 'gate-w6'], 208 checks, 61 repaired / P11: dashboard on a free port: headers ok; 401 without session; 403 without CSRF; 403 foreign Origin; 400 foreign Host; ws refused without session, snapshot first with session / P12: worker zip 37 files, 89433 bytes, identical twice, sha256 c1a591cfb08f71b2..., no secrets / P13: 6 dry runs, E1 with 5 policies correct, 4 figure files / P14: README quick start in a clean copy (248 files): 5 workers, output correct in 1.5 s; document references and excerpts valid |
+| 9 requirements | PASS | 0.4s | R1 R2 R6 PASS (R3-R5 by tests) |
+| 10 dep-audit | PASS | 6.5s | no known vulnerabilities (CVE-2026-137940 ignored, see DECISIONS.md) |
+| 11 unit+prop+integ | PASS | 219.7s | coverage 95.7% (threshold 85%) |
+| 12 security | PASS | 41.8s | security suite green |
+| 13 e2e | PASS | 263.0s | e2e green x3 |
+| 14 perf/soak | PASS | 47.8s | perf ok, soak ok |
+| 15 critical-cov | PASS | 0.0s | auth.py 100%, credentials.py 99%, protocol.py 100%, ratelimit.py 100%, tls.py 100%, validation.py 100%, enrollment.py 100%, verifier.py 99%, auth.py 100%, httpserver.py 100%, websocket.py 100% |
+| 16 skip-guard | PASS | 0.1s | 2129 test cases, 0 skipped (all known); 1155 test functions, +13 this phase (min 3) |
+| 17 phase-checks | PASS | 72.3s | P0: config ok; 4 images; state dir 0700 / files 0600; NetLog format ok / P1: cert ok; enroll ok; join code round trip; pin ok / wrong pin refused, 0 bytes sent / P2: reference 1000x1300 == tiled (100 tasks); pinned hash MATCH / P3: worker --diag ok, no secret in output / P4: 512x512 round_robin, 2 workers: output_correct, 20 attempts ok; coordinator + worker NET lines present / P5: kill (chaos.py) + drop workers: output_correct, 72 tasks done once each, 2 lost / 29 timed out recovered / P6: hetero5 + fastest: output_correct, 6 probed, 27 attempts with estimates, tile chunk sizes [8] / P7: hetero_faulty6 + round_robin x1 tile: output_correct, rep_final fast=0.99 slow=0.92 flaky=0.88 dropper=0.42 crasher=0.99 laptop=0.99 / P8: hetero5 + 15% + 15% charging, fastest: output_correct, 29 attempts with predicted_energy_j, 15% worker 0 attempts + 1 worker_ineligible_battery, model energy 0.5 J / P9: hetero5, tesar: output_correct, 50 attempts with cost+purpose (36 costed), 20 replicas / P10: hetero_malicious6, base_prob=1.0: output_correct, quarantined ['gate-w5', 'gate-w6'], 179 checks, 30 repaired / P11: dashboard on a free port: headers ok; 401 without session; 403 without CSRF; 403 foreign Origin; 400 foreign Host; ws refused without session, snapshot first with session / P12: worker zip 37 files, 89433 bytes, identical twice, sha256 127a65ba8473ff17..., no secrets / P13: 6 dry runs, E1 with 5 policies correct, 4 figure files / P14: README quick start in a clean copy (264 files): 5 workers, output correct in 0.6 s; document references and excerpts valid |
 
 - Coverage: 95.7%
-- Test functions: 1154 (+12 this phase); test cases run: 2128
+- Test functions: 1155 (+13 this phase); test cases run: 2129
 <!-- /gate:phase-14 -->
