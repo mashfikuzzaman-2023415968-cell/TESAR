@@ -39,6 +39,7 @@ discovery, and an HTTP and WebSocket server for the live dashboard.
 - [Lab requirements](#lab-requirements)
 - [Two laptops](#two-laptops) · [Phones](#phones)
 - [What the consoles show](#what-the-consoles-show)
+- [Tested on a real phone](#tested-on-a-real-phone)
 - [Results](#results)
 - [Architecture](#architecture) · [Repository map](#repository-map)
 - [Tests, gate and experiments](#tests-gate-and-experiments)
@@ -225,9 +226,62 @@ Worker:
 2026-12-21 14:14:10.508  NET  worker:fast-phone  →  127.0.0.1:50110        TASK_RESULT   attempt=att_7382e38099bcd4fc status=ok …
 ```
 
+## Tested on a real phone
+
+Besides the automated tests, we work through a [manual test plan](docs/MANUAL_TEST_PLAN.md). On
+28 December 2026 a Samsung Galaxy A14 (Android 15, Termux) worked for a Dell G15 laptop over home
+Wi-Fi. **38 of the plan's 47 steps have passed, none is failing, and 9 are still open.**
+
+![The first job shared with the phone: its tiles are orange, every output pixel is correct](docs/images/phone_job.png)
+
+| What we did | What happened |
+|---|---|
+| Computed the pinned reference on the phone's ARM processor | The same hash as on the laptop, bit for bit |
+| Shared 20 jobs with the phone, one of them cut off on purpose | Every output correct; no wrong result from the phone |
+| Turned off the phone's Wi-Fi during a job | `SUSPECT` after 3.1 s of silence, `DEAD` after 6.1 s; the laptop redid its tiles, output correct |
+| Turned the Wi-Fi on again | The phone reconnected by itself |
+| Stopped and restarted the coordinator | The phone retried after 1.0, 2.1, 4.4 and 8.6 s and was back |
+| Connected the phone together with five emulated devices | Six remote devices active at once, output correct |
+| Ran jobs on battery, with the screen on and off | 18.5 J and 8.9 J per job: the screen costs more than the work |
+| Revoked the phone while it was connected | Cut off in 1.9 s and refused when it came back |
+
+With the real phone, `tesar` was the fastest of three policies. Same job, three runs each, in mixed
+order:
+
+| Policy | Mean time | Range |
+|---|---|---|
+| **`tesar`** | **6.20 s** | 5.69–6.88 s |
+| `local` (laptop alone) | 7.35 s | 7.30–7.42 s |
+| `fastest` | 8.00 s | 6.19–10.09 s |
+
+Three runs on unsteady home Wi-Fi are a first indication, not proof.
+
+<details>
+<summary>The phone's own console while it reconnects</summary>
+
+![Termux on the phone: growing delays between attempts, then TLS pin=ok and WELCOME](docs/images/phone_reconnect.png)
+
+</details>
+
+| Part of the plan | Passed | Tested with |
+|---|---|---|
+| M2 Five clients at once | 4 of 4 | Phone and emulated devices |
+| M3 Protocol walk-through | 3 of 3 | Emulated devices |
+| M4 Reliability | 5 of 5 | Phone; one step with an emulated device |
+| M5 Console logs | 3 of 3 | Phone and laptop |
+| M6 Malicious worker | 3 of 3 | Emulated devices |
+| M7 Dashboard in a real browser | 9 of 9 | Laptop |
+| M8 Real phones | 7 of 8 | One phone; the walk out of range is open |
+| M9 Security spot checks | 4 of 4 | Laptop |
+| M1 Two laptops | 0 of 6 | Needs a second laptop |
+| M10 Demo rehearsal | 0 of 2 | Before the demo |
+
+The session also found two small layout faults in the dashboard, now fixed. What surprised us is in
+[OBSERVATIONS.md](OBSERVATIONS.md).
+
 ## Results
 
-Six experiments on one laptop, 245 runs, means with 95 % confidence intervals. As devices drop more
+Six experiments with emulated devices on one laptop, 245 runs, means with 95 % confidence intervals. As devices drop more
 results, `round_robin` slows from 1.0 s to 14.3 s while `tesar` stays near 5 s; every one of the 60
 outputs was correct.
 
@@ -298,8 +352,9 @@ python experiments/plots.py runs/e1_baselines
 
 ## Roadmap
 
-- The final session on real Android phones ([docs/MANUAL_TEST_PLAN.md](docs/MANUAL_TEST_PLAN.md)),
-  and energy constants calibrated from real battery measurements
+- The open manual tests: two laptops, a second phone, and walking out of range
+  ([docs/MANUAL_TEST_PLAN.md](docs/MANUAL_TEST_PLAN.md))
+- Energy constants calibrated from longer battery measurements
 - Replicas only after a new device has passed its probation checks, so that unknown devices do not
   slow the first job down (see the E1 results)
 - Persistent job state, so a job survives a coordinator restart

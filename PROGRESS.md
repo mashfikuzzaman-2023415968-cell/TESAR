@@ -19,7 +19,7 @@ issues. The gate appends/replaces its summary block for each phase automatically
 | 11 | Sara | `phase-11-dashboard` | done |
 | 12 | Sara | `phase-12-deployment` | done |
 | 13 | Sara | `phase-13-experiments` | done |
-| 14 | Sara | `phase-14-final` | awaiting manual test session |
+| 14 | Sara | `phase-14-final` | done; 38 of 47 manual test steps passed |
 
 ---
 
@@ -1117,7 +1117,7 @@ Main results (`docs/results/README.md` has intervals and limits):
 
 ## Phase 14 — Documentation, compliance report, demo and final manual testing
 
-**Owner:** Sara · **Branch:** `phase-14-final` · **Status:** built; the manual test session is open
+**Owner:** Sara · **Branch:** `phase-14-final` · **Status:** built; 38 of 47 manual test steps passed
 
 ### Built
 - `docs/REQUIREMENTS_COMPLIANCE.md`, `docs/MANUAL_TEST_PLAN.md`, `docs/DEMO_SCRIPT.md`,
@@ -1156,10 +1156,15 @@ Main results (`docs/results/README.md` has intervals and limits):
 | A stalled client delays nobody | Yes (`test_concurrency.py`) |
 
 ### Manual test session
-*Open. Results are recorded here and in `docs/MANUAL_TEST_PLAN.md` by the team.*
+Run by Taeen; details in `docs/MANUAL_TEST_PLAN.md`.
+- 2026-12-23, emulated devices on one laptop: M2 (except step 1), M3, M6, M9. M3 found that the
+  coordinator did not log every frame; fixed.
+- 2026-12-28, Samsung Galaxy A14 (Android 15) over home Wi-Fi: M2 step 1, M4, M5, M7, and M8 except
+  step 4. M7 found two small layout faults in the dashboard; fixed.
+- Open: M1 (second laptop), M8 step 4 (walk out of range) and a second phone, M10 (demo rehearsal).
 
 ### Known issues
-- Not yet tried: two physical laptops, real phones, the result banner in a browser.
+- Not yet tried: two physical laptops, two real phones at once, walking out of range.
 - With default settings a device that first earns trust and then cheats can get wrong results
   through (E5; seen in 1 of 6 rehearsals). `verification.base_prob` is a decision for the team.
 - `tesar` can be slower than `local` in the first job, while devices are unknown.
