@@ -9,7 +9,7 @@ choice is the donor selection, ``rep`` is the donor's reputation, ``R`` its
 reliability for the chunk, and the job energy budget is the energy range.
 No equation here is copied from the paper (spec Section 0.2); the formulas
 are this system's, and every weight is configurable
-(``docs/TESAR_ALIGNMENT.md`` maps them to the paper once it is available).
+(``docs/TESAR_ALIGNMENT.md`` compares them with the paper's equations).
 
 **The rule.** For the first READY task ``t`` (stage-2 first, then row-major
 tiles)::
@@ -45,14 +45,13 @@ and with free capacity), one by one, until the combined reliability
 cancels the other copies.
 
 **What is the paper's idea and what is this system's extension.** The
-paper's core idea: per-partition donor selection that trades execution
-speedup against reliability (reputation) under an energy constraint, with an
-exact optimization model and an online heuristic. This system adds:
-adaptive chunks (several tiles per decision, sized per device), replication
-below a reliability target, reputation and failure rate *measured* online
-from observed outcomes (Phase 7), network-aware time predictions (measured
-RTT, bandwidth and compression, Phase 6), and per-job energy budgets with a
-live ledger (Phase 8).
+paper's core idea: per-partition donor selection that trades execution speedup
+against reliability (reputation) under an energy constraint, as an exact
+optimization model. This system adds: this fast online rule, adaptive chunks
+(several tiles per decision, sized per device), replication below a reliability
+target, reputation and failure rate *measured* online from observed outcomes
+(Phase 7), network-aware time predictions (measured RTT, bandwidth and
+compression, Phase 6), and per-job energy budgets with a live ledger (Phase 8).
 """
 
 from __future__ import annotations

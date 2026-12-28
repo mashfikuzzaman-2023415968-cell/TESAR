@@ -40,9 +40,10 @@ and the coordinator proves in return that it knows the same secret. Nobody sends
 
 **8. What exactly is TESAR, and which parts are from the paper?**
 From the paper: the problem and the idea, choosing a device by trading speed-up against reliability
-from reputation, within an energy range, with an exact optimum and a fast heuristic. Our own: the
-formulas, how reputation and failure rate are measured, chunking, replication, verification. We have
-not compared our formulas with the paper's equations one by one. → `docs/TESAR_ALIGNMENT.md`
+from reputation, with an energy limit, weighted by α and written as a MILP. Our own: the fast online
+rule, `−ln R` instead of a sum of reputations, the failure rate, chunking, replication and
+verification. The paper solves the MILP itself; we use one offline, to check how good our fast rule
+is. → `docs/TESAR_ALIGNMENT.md`
 
 **9. Which reliability mechanisms are there?**
 Heartbeats, a timeout per attempt, retries, reconnects, checksums, replicas, re-checking and a local
@@ -125,6 +126,7 @@ second job took 6–8 s against 11 s locally. That was not a controlled experime
 **25. Did you find the trade-off the paper describes?**
 Only partly. Without copies, pure speed had 5.0 failed attempts per job, pure reliability 3.0. A gain
 in speed we could not show. Reasons: emulated devices on one laptop and only five runs per point.
+The paper found the best time at α = 0.6; its α and ours are on different scales.
 → `docs/results/README.md`
 
 **26. How is a dishonest worker detected?**

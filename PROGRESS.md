@@ -1168,7 +1168,8 @@ Run by Taeen; details in `docs/MANUAL_TEST_PLAN.md`.
 - With default settings a device that first earns trust and then cheats can get wrong results
   through (E5; seen in 1 of 6 rehearsals). `verification.base_prob` is a decision for the team.
 - `tesar` can be slower than `local` in the first job, while devices are unknown.
-- The paper's sections in `docs/TESAR_ALIGNMENT.md` and the README's "AI assistance" are for the team.
+- The README's "AI assistance" is for the team. (The paper's sections in `docs/TESAR_ALIGNMENT.md` were
+  filled in on 2026-12-29.)
 
 ### Future work / research directions
 - **Better starting values for unknown devices,** so that TESAR does not replicate nearly everything
