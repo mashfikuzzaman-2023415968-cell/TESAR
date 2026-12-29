@@ -6,8 +6,8 @@ How the system is put together. The wire protocol is in `docs/PROTOCOL.md`, secu
 
 ![System architecture: phones and laptops talk to the coordinator over TLS; inside it, the scheduler assigns ready tiles, the dispatcher sends them, the verifier recomputes samples and the assembler checks the final image](images/architecture.png)
 
-To change the picture, open [`images/architecture.excalidraw`](images/architecture.excalidraw) on
-excalidraw.com and export it again as PNG. What it leaves out:
+Every picture here has an editable `.excalidraw` file next to it in [`images/`](images/): open it on
+excalidraw.com and export it again as PNG. What this one leaves out:
 
 - **Beacons** go to 255.255.255.255, the subnet's /24 broadcast address and multicast 239.255.77.77.
 - **The server** keeps one connection per worker, each with its own write lock. The handshake is
@@ -53,14 +53,7 @@ A second listener on the same event loop, started by the coordinator CLI (not by
 `Coordinator.start()`, so in-process test coordinators stay headless). It reads coordinator
 state only through the `Backend` protocol, so the HTTP layer is tested against a fake.
 
-```
- browser ── HTTP/1.1 ──► HttpServer ──► DashboardApp (routes, auth, validation)
-         ◄── WebSocket ── push hub ◄─┤  every push_interval_s: Backend.state_update()
-                                     └─ EventLogger.subscribe → call_soon_threadsafe → queues
-                          DashboardApp ──► CoordinatorBackend ──► Coordinator
-                                           start_dashboard_job(), send_control(), job DAG,
-                                           registry, estimators, verifier, output_dir
-```
+![Dashboard: the browser's requests pass HttpServer and DashboardApp and reach the coordinator only through CoordinatorBackend; the push hub sends state and events back over WebSocket](images/dashboard_flow.png)
 
 | Module | Role |
 |---|---|
@@ -148,21 +141,11 @@ gives `DISCONNECT … requeue=N`, `STATE …→DEAD` and `RETRY`; a wrong result
 
 **Worker** (`registry.py`; a transition that is not listed is refused as a programming error):
 
-```
-CONNECTING ──► PROBING ──► ACTIVE ◄──► SUSPECT          SUSPECT: no pong for 3 s
-     ▲            │           │            │             DEAD:    no pong for 6 s, or connection lost
-     │            └───────────┴────────────┴──► DEAD     LEFT:    said BYE
-     └──────────── reconnect ─────────────────  or LEFT
-any state ── two strikes ──► QUARANTINED (stays until the coordinator restarts)
-```
+![Worker states: CONNECTING, PROBING, ACTIVE and SUSPECT (no pong for 3 s) while connected; DEAD after 6 s without a pong or a lost connection, LEFT after BYE; both can reconnect; two strikes lead from any state to QUARANTINED](images/worker_states.png)
 
 **Task** (`job.py`):
 
-```
-PENDING ─ inputs exist ─► READY ─ sent ─► RUNNING ─ accepted ─► DONE ◄─► VERIFYING
-                            ▲                │                    │
-                            └── all copies failed or timed out    └─ found wrong ─► INVALIDATED ─► sent again
-```
+![Task states: PENDING, READY, RUNNING, DONE, with VERIFYING during a spot check; a failed task becomes READY again, a wrong result becomes INVALIDATED and is sent again](images/task_states.png)
 
 **Attempt** (`job.py`): `inflight` always ends: as ok, error, timeout, lost or cancelled. That is why a
 job cannot hang: whatever happens to an attempt, its task becomes READY again or is done. The answer
