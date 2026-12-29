@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from mdc import cli
-from mdc.common.events import EventLogger
+from mdc.common.events import EventLogger, read_events
 from mdc.coordinator import __main__ as coordinator_main
 from mdc.coordinator.enrollment import DeviceRegistry
 from mdc.coordinator.job import Attempt, Job
@@ -336,6 +336,14 @@ async def test_e2e_restart_keeps_trust_and_quarantine_but_checks_again(
     assert report["output_correct"] is True
     workers = report["per_worker"]
     assert "liar" not in workers or workers["liar"]["tasks_ok"] == 0
-    # A good past does not replace the first checks after a restart.
-    probation = min(3, workers["honest-a"]["attempts_ok"])
-    assert workers["honest-a"]["verified_ok"] >= probation > 0
+    # A good past does not replace the first checks after a restart. The laptop settles each one: it
+    # recomputes the result, or compares it with its own copy of the same tiles.
+    log = read_events(second.output_dir / "events.jsonl")
+    laptop = workers["local"]["worker_id"]
+    for name in rep:
+        me = workers[name]
+        settled = [
+            e for e in log if e["type"] == "verify_result" and e["producer"] == me["worker_id"]
+        ]
+        by_laptop = sum(e["match"] and e["verifier"] == laptop for e in settled)
+        assert by_laptop >= min(3, me["attempts_ok"])
