@@ -46,7 +46,7 @@ liveness:
   max_attempts_per_task: 6
 
 job:
-  type: "image"                   # "image" or "synthetic"
+  type: "image"                   # "image", "synthetic" or "matrix"
   image_path: "data/images/test_2048.png"
   base_tile: 128                  # base tile edge in pixels
   blur_radius: 2
@@ -54,6 +54,7 @@ job:
   edge_threshold: 64
   synthetic_tasks: 64
   synthetic_chain_len: 200000
+  matrix_size: 1024               # n of the n x n matrices: a multiple of 128, at most 2048
   output_dir: "runs/latest"
 
 workers:

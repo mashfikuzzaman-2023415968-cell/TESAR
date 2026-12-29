@@ -382,6 +382,26 @@ def test_button_connects_at_once_with_the_saved_address(phone: Phone) -> None:
     ]
 
 
+def test_a_second_tap_replaces_the_running_worker(phone: Phone) -> None:
+    phone.clipboard.write_text(_fake_join_code())
+    phone.menu("2\n\n\n5\n")
+    saved = phone.home / ".mdc-worker/phone.join"
+    sleeper = [sys.executable, "-c", "import time; time.sleep(60)", "mdc.worker", "--join-file"]
+    with (
+        subprocess.Popen([*sleeper, str(saved)]) as first,
+        subprocess.Popen([*sleeper, "other.join"]) as other,
+    ):
+        try:
+            result = phone.menu("\n5\n", "connect")
+            assert "already running" in result.stdout
+            assert first.wait(10) != 0
+            assert other.poll() is None  # another device's worker is left alone
+        finally:
+            first.kill()
+            other.kill()
+    assert phone.calls.read_text().count("mdc.worker") == 1
+
+
 def test_menu_uses_a_join_file_copied_by_hand(phone: Phone) -> None:
     assert "Add this phone first" in phone.menu("1\n\n5\n").stdout
     assert "mdc.worker" not in phone.calls.read_text()

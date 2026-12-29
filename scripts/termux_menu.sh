@@ -87,6 +87,12 @@ run_worker() {
 }
 
 connect() {
+    # Two workers with one join code would keep replacing each other: the newest tap wins.
+    file=$(join_file)
+    if [ -n "$file" ] && have pkill && pkill -f "mdc.worker --join-file $file"; then
+        echo "Stopping the worker that was already running."
+        sleep 2 # until its window has released the wake lock
+    fi
     echo "Connecting. To stop: CTRL, then C."
     if have termux-wake-lock; then termux-wake-lock; fi
     trap : INT # CTRL+C stops the worker, not this menu

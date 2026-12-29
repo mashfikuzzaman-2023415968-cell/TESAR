@@ -119,12 +119,15 @@ sh scripts/termux_menu.sh                            # opens the menu
    home screen → Widgets → Termux:Widget, and place it. If Android asks, allow Termux to appear on top.
 3. Tap **TESAR**: the phone connects at once, or shows the menu if it has not been added yet. To stop,
    press CTRL, then C; the menu follows.
+   Tapping again while it runs replaces the running worker. Do not also start one by hand with the same
+   join code: two workers with one code keep replacing each other ("replaced by a new session").
 
 If the laptop is not found by itself, enter its address once with **3**. **4** runs the diagnostics of
 section 5. The menu keeps the CPU awake only while the worker runs.
 
 *Tried on 2026-12-29 on a Samsung Galaxy A14 (Android 15) over a guest Wi-Fi: added by QR code, connected
-with the button, and computed 152 of 272 tasks of one job; output correct.*
+with the button, and computed 152 of 272 tasks of one job; output correct. A second tap then started a
+second worker; fixed the same day and checked on a laptop.*
 
 **Lost or stolen phone:** on the laptop run `python -m mdc.cli revoke --name phone-rafi`. It takes
 effect immediately: the active session is closed and the join code stops working.

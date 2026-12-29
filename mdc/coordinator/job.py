@@ -8,7 +8,8 @@ An image job is a three-stage DAG with *partial* dependencies::
                        \\  ... /
     stage 3              final           (assembly, in-process: deps = all stage 2)
 
-A synthetic job is ``syn_0000 ... syn_NNNN`` -> ``final``.
+A synthetic job is ``syn_0000 ... syn_NNNN`` -> ``final``. A matrix job is one
+``matmul`` task per block of the product -> ``final``.
 
 Task status life cycle::
 
@@ -41,6 +42,8 @@ import numpy.typing as npt
 
 from mdc.common.protocol import sha256_hex
 from mdc.common.timeutil import monotonic
+from mdc.common.validation import MATRIX_BLOCK
+from mdc.tasks.matmul import unpack
 from mdc.tasks.synthetic import xor_digests
 from mdc.tasks.tiling import TileGrid
 
@@ -131,7 +134,7 @@ class Job:
     """A whole job: tasks, attempts, geometry and parameters."""
 
     job_id: str
-    job_type: str  # "image" | "synthetic"
+    job_type: str  # "image" | "synthetic" | "matrix"
     tasks: dict[str, TaskNode]
     params: dict[str, Any]
     grid: TileGrid | None = None
@@ -404,6 +407,8 @@ class Job:
 
     def expected_output_shape(self, task_ids: list[str]) -> tuple[int, int] | None:
         """Output array shape of a chunk (``None`` for JSON-result tasks)."""
+        if self.tasks[task_ids[0]].kind == "matmul":
+            return (MATRIX_BLOCK, 4 * MATRIX_BLOCK)  # int32 numbers, sent as bytes
         if self.tasks[task_ids[0]].kind != "img_tile" or self.grid is None:
             return None
         row, c0, c1 = self.chunk_columns(task_ids)
@@ -423,20 +428,22 @@ class Job:
             raise ValueError("not an image job")
         return self.grid.row_strip(self.tile_results(), row)
 
+    def split_output(self, task_ids: list[str], output: U8Array) -> dict[str, U8Array]:
+        """``{task id: its part}`` of an array result."""
+        if self.grid is None:
+            raise ValueError("not an image or matrix job")
+        if self.tasks[task_ids[0]].kind == "matmul":
+            return {task_ids[0]: output}  # never chunked
+        row, c0, c1 = self.chunk_columns(task_ids)
+        tiles = self.grid.split_chunk_output(output, row, c0, c1)
+        return {self.tile_id(r, c): tile for (r, c), tile in tiles.items()}
+
     def apply_chunk_output(
         self, task_ids: list[str], output: U8Array, worker_id: str | None, verified: bool = False
     ) -> list[str]:
         """Split a chunk's output per tile and mark each tile done; return accepted ids."""
-        if self.grid is None:
-            raise ValueError("not an image job")
-        row, c0, c1 = self.chunk_columns(task_ids)
-        tiles = self.grid.split_chunk_output(output, row, c0, c1)
-        accepted = []
-        for (r, c), tile in tiles.items():
-            tid = self.tile_id(r, c)
-            if self.mark_done(tid, tile, worker_id, verified):
-                accepted.append(tid)
-        return accepted
+        parts = self.split_output(task_ids, output)
+        return [t for t, part in parts.items() if self.mark_done(t, part, worker_id, verified)]
 
     # -------------------------------------------------------------- final
 
@@ -445,6 +452,7 @@ class Job:
 
         Image job: returns ``{"output": image, "edge_pixels", "pixels",
         "edge_density"}``. Synthetic job: ``{"digest": xor of all digests}``.
+        Matrix job: ``{"output": the int32 product}``.
         """
         if not self.final_ready():
             raise ValueError("final is not ready")
@@ -462,6 +470,12 @@ class Job:
                 "edge_density": edge / pixels if pixels else 0.0,
             }
             self.mark_done(FINAL, {k: v for k, v in summary.items() if k != "output"}, None)
+        elif self.job_type == "matrix":
+            blocks = [unpack(self.tasks[d].result) for d in self.tasks[FINAL].deps]
+            side = int(self.params["matrix_size"]) // MATRIX_BLOCK
+            rows = [np.hstack(blocks[r * side : (r + 1) * side]) for r in range(side)]
+            summary = {"output": np.vstack(rows)}
+            self.mark_done(FINAL, {}, None)
         else:
             digests = [str(self.tasks[d].result["digest"]) for d in self.tasks[FINAL].deps]
             summary = {"digest": xor_digests(digests)}

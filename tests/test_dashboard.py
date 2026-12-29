@@ -140,6 +140,31 @@ async def test_job_body_is_validated_strictly(
         assert fx.backend.jobs == []
 
 
+MATRIX_JOB = {k: v for k, v in JOB.items() if k not in ("image", "blur_iterations")} | {
+    "matrix_size": 512
+}
+
+
+@pytest.mark.parametrize(
+    ("change", "status", "code"),
+    [
+        ({}, 200, None),
+        ({"matrix_size": 513}, 400, "bad_matrix_size"),
+        ({"matrix_size": 4096}, 400, "bad_matrix_size"),
+        ({"matrix_size": "512"}, 400, "bad_matrix_size"),
+        ({"image": "test_512.png"}, 400, "bad_fields"),  # one kind of job at a time
+    ],
+)
+async def test_matrix_job_body(
+    tmp_state_dir: Path, change: dict[str, Any], status: int, code: str | None
+) -> None:
+    async with running_dashboard(tmp_state_dir) as fx:
+        cookie, csrf = await login(fx)
+        res = await post_json(fx, "/api/job/start", {**MATRIX_JOB, **change}, cookie, csrf)
+        assert (res.status, res.json().get("error")) == (status, code)
+        assert fx.backend.jobs == ([MATRIX_JOB] if code is None else [])
+
+
 async def test_state_changes_need_a_json_body(tmp_state_dir: Path) -> None:
     async with running_dashboard(tmp_state_dir) as fx:
         cookie, csrf = await login(fx)

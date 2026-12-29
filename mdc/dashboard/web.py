@@ -75,6 +75,8 @@ MAX_BLUR = 64
 LOGIN_ERROR_HIDDEN = b'<p id="login-error" hidden>'
 LOGIN_ERROR_SHOWN = b'<p id="login-error">'
 JOB_KEYS = frozenset({"policy", "alpha", "image", "blur_iterations", "verification", "adaptive"})
+MATRIX_JOB_KEYS = frozenset({"policy", "alpha", "matrix_size", "verification", "adaptive"})
+MATRIX_SIZES = frozenset({512, 1024, 2048})  # what the form offers
 CONTROL_KEYS = frozenset({"action", "value"})
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -104,20 +106,29 @@ def _number(value: object) -> float | None:
 
 
 def validate_job(body: dict[str, Any], images: list[str]) -> dict[str, Any]:
-    """Strict check of the job form (exact keys and types), or raise ``HttpError(400)``."""
-    if set(body) != JOB_KEYS:
+    """Strict check of the job form (exact keys and types), or raise ``HttpError(400)``.
+
+    An image job names an image and its blur iterations; a matrix job a size instead.
+    """
+    matrix = set(body) == MATRIX_JOB_KEYS
+    if not matrix and set(body) != JOB_KEYS:
         raise HttpError(400, "bad_fields")
     if body["policy"] not in POLICIES:
         raise HttpError(400, "bad_policy")
     alpha = _number(body["alpha"])
     if alpha is None or not 0.0 <= alpha <= 1.0:
         raise HttpError(400, "bad_alpha")
-    image = body["image"]
-    if not isinstance(image, str) or len(image) > MAX_IMAGE_NAME or image not in images:
-        raise HttpError(400, "bad_image")
-    blur = body["blur_iterations"]
-    if type(blur) is not int or not 1 <= blur <= MAX_BLUR:
-        raise HttpError(400, "bad_blur_iterations")
+    if matrix:
+        size = body["matrix_size"]
+        if type(size) is not int or size not in MATRIX_SIZES:
+            raise HttpError(400, "bad_matrix_size")
+    else:
+        image = body["image"]
+        if not isinstance(image, str) or len(image) > MAX_IMAGE_NAME or image not in images:
+            raise HttpError(400, "bad_image")
+        blur = body["blur_iterations"]
+        if type(blur) is not int or not 1 <= blur <= MAX_BLUR:
+            raise HttpError(400, "bad_blur_iterations")
     for key in ("verification", "adaptive"):
         if type(body[key]) is not bool:
             raise HttpError(400, f"bad_{key}")

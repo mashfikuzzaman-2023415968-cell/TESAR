@@ -62,6 +62,9 @@ Run one layer: `python -m pytest -m security`. Run everything except slow layers
   byte for byte for random images, radii, iteration counts and chunkings (≥ 200 Hypothesis
   examples), grid geometry, invalid chunks.
 - `tests/test_synthetic.py` — known digest, definition, determinism, parameter checks, deadline.
+- `tests/test_matmul.py` — matrix entries match their definition, blocks equal the independent
+  float64 product, bad parameters, deadline; whole jobs with an honest worker and with a liar,
+  who is caught with verification and gets through without it.
 - `tests/test_dag.py` — readiness, invalidation cascades, epochs reject stale attempts,
   `replace_result`, final assembly, image loading limits.
 - `tests/test_job_builder.py` — jobs from the configuration, task ids and dependencies, cost model,
@@ -454,7 +457,7 @@ No test needs a phone or this machine's real interfaces: addresses and the OS ar
 come from the OS (port 0) or are occupied on purpose, and beacons go to a loopback listener.
 46 new test functions (55 cases).
 
-- `tests/test_deployment.py` (20 functions, 26 cases): the exact entry list (spec contents plus
+- `tests/test_deployment.py` (21 functions, 27 cases): the exact entry list (spec contents plus
   `mdc/cli.py`), no `mdc/coordinator/`, `mdc/dashboard/` or `config.py`, fixed timestamps,
   system and modes, two builds byte-identical, a copy with other modification times builds the
   same bytes, the `.sha256` file in `sha256sum` format; the secret scan accepts the real tree and

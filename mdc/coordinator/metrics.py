@@ -150,6 +150,7 @@ def build_report(  # noqa: PLR0913 - one source per model; each phase adds its o
         "seed": seed,
         "image": job.image_path,
         "blur_iterations": job.params.get("blur_iterations"),
+        "matrix_size": job.params.get("matrix_size"),
         "n_tiles": sum(1 for t in job.tasks.values() if t.stage == 1),
         "n_workers_remote": sum(1 for r in registry if not r.trusted),
         "makespan_s": round(makespan_s, 4),

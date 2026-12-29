@@ -48,3 +48,12 @@ Template:
 - Fix/workaround: keep the screen off in energy runs and note its state. The energy constants were not
   changed: the runs are too short to separate computing from sending.
 - Research relevance: the idle and screen power is outside our model's compute and transfer terms.
+
+## 2026-12-29 — Two workers with one join code replace each other
+- Environment: Samsung Galaxy A14 in Termux, university guest Wi-Fi, home-screen button.
+- What happened: a second worker started on the phone while the first was still running. The coordinator
+  accepts the newest session of a device and closes the older one; the closed worker reconnected, and so
+  on, about 150 times in 40 minutes. Five attempts of one job were lost; its output was still correct.
+- How we detected it: `DISCONNECT replaced by a new session` lines in `coordinator-net.log`.
+- Fix/workaround: the button stops the earlier worker before it starts a new one. By hand, start only one.
+- Research relevance: a repeated reconnect looks like an unreliable device, although the device is fine.

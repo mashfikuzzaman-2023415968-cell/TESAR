@@ -83,6 +83,13 @@ One laptop, 21 December 2026, driven through the dashboard's own API.
 | A crashed device should come back | Stop terminal 2 with Ctrl+C and start it again |
 | Nothing works | Show the dashboard screenshots in `docs/images/` and the figures in `docs/results/` |
 
+## Extra: "Can it do anything besides images?" (matrix multiplication)
+
+Not part of the five minutes; about 30 seconds. New job, Job *Matrix multiplication*, 1024 × 1024, policy
+`tesar`. Say: "The same scheduler and the same checks, another task. Each device makes its numbers from a
+seed and sends back one block; the laptop checks the product with a second method." Real phones need the
+current worker zip. If asked about speed: question 35 in `docs/VIVA_NOTES.md`.
+
 ## Extra: "Is it really encrypted?" (Wireshark)
 
 Not part of the five minutes; about 30 seconds if somebody asks. Wireshark shows what an outsider on

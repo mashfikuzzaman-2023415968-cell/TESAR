@@ -803,3 +803,10 @@ ours chose equally reliable plans at equal speed (`experiments/paper_formula.py`
 `docs/TESAR_ALIGNMENT.md`). Ours is not better; it is kept because the online rule, replication and all
 measurements are built on it. The default α also stays at 0.5: a lower value looks promising in this
 comparison but was not tested in complete jobs.
+
+**2026-12-29 — After Phase 14 — A task kind the specification does not have: `matmul`.** Matrix
+multiplication shows that scheduling, recovery and verification do not depend on images. The matrices come
+from a seed, so nothing large is sent to a phone; sending them would make the link the limit. Blocks are
+exact int32 numbers sent as bytes, so the protocol keeps its single array type and the verifier compares
+them like tiles. An optimised library on the laptop alone would be faster: the task is a load to share,
+not a fast way to multiply. Checked with `tests/test_matmul.py`.

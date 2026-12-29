@@ -6,7 +6,7 @@ and **both** prepare part 1. The gate checks that every file and function named 
 ## 1. For both: protocol, requirements, the idea
 
 **1. What does the system do, in two sentences?**
-A laptop cuts an image job into tiles and sends them to nearby phones and laptops, choosing each
+A laptop cuts a heavy job (an image filter or a matrix multiplication) into pieces and sends them to nearby phones and laptops, choosing each
 device by speed, reliability and energy. If a device fails or lies, the work is redone elsewhere and
 the output is still correct. → `mdc/coordinator/coordinator.py:Coordinator.run_job`
 
@@ -175,6 +175,11 @@ rule was optimal or nearly so at both ends of α and typically 5–40 % worse in
 Real worker processes that crash, freeze, drop or lie. The soak test runs 40 such jobs in a row and
 checks every output, memory, open files and leftover processes. → `tests/test_soak.py`
 
-**35. What would you do next?**
+**35. Why multiply matrices without a fast maths library?**
+To have a second heavy task that needs no picture. An optimised library would multiply these matrices
+faster on the laptop alone, so we do not claim a gain there. The workers use exact integer arithmetic,
+so all devices return the same bytes; the final check uses the library, as an independent method.
+
+**36. What would you do next?**
 Measure with real phones, choose better starting values for unknown devices, and check more often
 when more is at stake. → "Future work" in `PROGRESS.md`
