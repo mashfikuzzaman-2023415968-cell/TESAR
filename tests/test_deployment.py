@@ -78,6 +78,7 @@ def test_zip_has_exactly_the_worker_files(built: Path) -> None:
     names = _names(built)
     assert names == sorted(names)
     top = {"WORKER_README.txt", "requirements-worker.txt", "scripts/termux_setup.sh"}
+    top.add("scripts/termux_menu.sh")
     assert top <= set(names)
     assert {"mdc/__init__.py", "mdc/cli.py", "mdc/worker/__main__.py", "mdc/tasks/base.py"} <= set(
         names
@@ -242,7 +243,7 @@ def test_shell_scripts() -> None:
         "termux-battery-status || true",
     ):
         assert line in setup
-    for script in ("package_worker.sh", "termux_setup.sh"):
+    for script in ("package_worker.sh", "termux_setup.sh", "termux_menu.sh"):
         assert os.access(REPO / "scripts" / script, os.X_OK)
 
 
@@ -304,3 +305,99 @@ def test_unzipped_tree_runs_the_worker_cli_and_check_hash(unzipped: Path) -> Non
     check = _run_isolated(unzipped, "-c", _from_tree("mdc.cli", "reference", "--check-hash"))
     assert check.returncode == 0, check.stdout + check.stderr
     assert check.stdout.startswith("MATCH ")
+
+
+# ------------------------------------------------------------------ the phone menu
+
+
+class Phone:
+    """The unzipped worker with stand-ins for the Termux commands."""
+
+    def __init__(self, tree: Path, tmp: Path) -> None:
+        self.tree, self.home, self.bin = tree, tmp / "home", tmp / "bin"
+        self.clipboard, self.calls = tmp / "clipboard", tmp / "calls"
+        self.home.mkdir()
+        self.bin.mkdir()
+        self.calls.touch()
+        self._command("termux-clipboard-get", f'cat "{self.clipboard}"')
+        self._command("termux-clipboard-set", f'printf %s "$1" >"{self.clipboard}"')
+        for name in ("termux-wake-lock", "termux-wake-unlock"):
+            self._command(name, f'echo {name} >>"{self.calls}"')
+        # A worker start is only recorded; every other python call is real.
+        self._command(
+            "python",
+            f'if [ "$1 $2" = "-m mdc.worker" ]; then echo "$@" >>"{self.calls}"; exit 0; fi\n'
+            f'exec "{sys.executable}" -E -s "$@"',
+        )
+
+    def _command(self, name: str, body: str) -> None:
+        path = self.bin / name
+        path.write_text(f"#!/bin/sh\n{body}\n")
+        path.chmod(0o755)
+
+    def menu(self, keys: str, *args: str) -> subprocess.CompletedProcess[str]:
+        env = {"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "TERM": "dumb"}
+        return subprocess.run(
+            ["/bin/sh", str(self.tree / "scripts/termux_menu.sh"), *args],
+            input=keys,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+
+
+@pytest.fixture
+def phone(unzipped: Path, tmp_path_factory: pytest.TempPathFactory) -> Phone:
+    return Phone(unzipped, tmp_path_factory.mktemp("phone"))
+
+
+def test_menu_adds_the_phone_and_protects_the_code(phone: Phone) -> None:
+    code = _fake_join_code()
+    phone.clipboard.write_text(code)
+    result = phone.menu("2\n\n\n5\n")
+    saved = phone.home / ".mdc-worker/phone.join"
+    assert result.returncode == 0 and 'now "phone-a"' in result.stdout, result.stderr
+    assert saved.read_text().strip() == code and saved.stat().st_mode & 0o777 == 0o600
+    assert phone.clipboard.read_text() == ""
+    assert code not in result.stdout + result.stderr
+    # Something else in the clipboard is refused, not shown, and the working code stays.
+    phone.clipboard.write_text("my private note")
+    result = phone.menu("2\n\n\n5\n")
+    assert "not a join code" in result.stdout and "private note" not in result.stdout
+    assert saved.read_text().strip() == code and phone.clipboard.read_text() == "my private note"
+
+
+def test_button_connects_at_once_with_the_saved_address(phone: Phone) -> None:
+    phone.clipboard.write_text(_fake_join_code())
+    phone.menu("2\n\n\n3\nnot an address\n\n3\n192.168.0.10\n\n5\n")
+    assert phone.menu("\n5\n", "connect").returncode == 0
+    saved = phone.home / ".mdc-worker/phone.join"
+    assert phone.calls.read_text().splitlines() == [
+        "termux-wake-lock",
+        f"-m mdc.worker --join-file {saved} --device-class phone --battery auto"
+        " --coordinator 192.168.0.10:50010",
+        "termux-wake-unlock",
+    ]
+
+
+def test_menu_uses_a_join_file_copied_by_hand(phone: Phone) -> None:
+    assert "Add this phone first" in phone.menu("1\n\n5\n").stdout
+    assert "mdc.worker" not in phone.calls.read_text()
+    by_hand = phone.tree / "phone-a.join"
+    by_hand.write_text(_fake_join_code())
+    by_hand.chmod(0o600)
+    shown = phone.menu("1\n\n5\n").stdout
+    by_hand.unlink()  # the unzipped tree is shared by the tests of this file
+    assert "Phone:   phone-a" in shown
+    assert f"--join-file {by_hand} " in phone.calls.read_text()
+
+
+def test_install_creates_a_private_button(phone: Phone) -> None:
+    assert phone.menu("", "install").returncode == 0
+    button = phone.home / ".shortcuts/TESAR"
+    assert button.stat().st_mode & 0o777 == 0o700
+    assert button.parent.stat().st_mode & 0o777 == 0o700
+    assert button.read_text().endswith(f'"{phone.tree}/scripts/termux_menu.sh" connect\n')
+    assert phone.menu("", "nonsense").returncode == 2

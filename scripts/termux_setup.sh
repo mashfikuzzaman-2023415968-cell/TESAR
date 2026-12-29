@@ -9,3 +9,4 @@ set +e                      # the battery check is informative only
 echo "Install the Termux:API app (F-Droid) if termux-battery-status fails"
 termux-battery-status || true
 echo "Next: python -m mdc.worker --diag --join-file phone-a.join"
+echo "Or use the menu:  sh scripts/termux_menu.sh   (home-screen button: add the word install)"

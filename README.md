@@ -212,6 +212,9 @@ users:** other machines cannot reach the default WSL network, so do the WSL step
 Workers run on Android in Termux, without root. The guide covers installation, enrolling by QR code
 and battery readings: [docs/DEPLOYMENT_TERMUX.md](docs/DEPLOYMENT_TERMUX.md).
 
+Type the commands, or use the menu (`sh scripts/termux_menu.sh`): add the phone with a QR code once, then
+connect with one tap on a home-screen button. Both start the same worker.
+
 ## What the consoles show
 
 Coordinator (long lines shortened):

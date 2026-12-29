@@ -454,7 +454,7 @@ No test needs a phone or this machine's real interfaces: addresses and the OS ar
 come from the OS (port 0) or are occupied on purpose, and beacons go to a loopback listener.
 46 new test functions (55 cases).
 
-- `tests/test_deployment.py` (16 functions, 22 cases): the exact entry list (spec contents plus
+- `tests/test_deployment.py` (20 functions, 26 cases): the exact entry list (spec contents plus
   `mdc/cli.py`), no `mdc/coordinator/`, `mdc/dashboard/` or `config.py`, fixed timestamps,
   system and modes, two builds byte-identical, a copy with other modification times builds the
   same bytes, the `.sha256` file in `sha256sum` format; the secret scan accepts the real tree and
@@ -464,7 +464,10 @@ come from the OS (port 0) or are occupied on purpose, and beacons go to a loopba
   HTTP for join codes; and from the **unzipped tree** in a fresh interpreter (`-E -s`, `mdc`
   proven to come from the tree): importing the worker loads no `yaml`, `PIL`, `cryptography`,
   coordinator or dashboard module, `python -m mdc.worker --help` runs and
-  `python -m mdc.cli reference --check-hash` prints `MATCH`.
+  `python -m mdc.cli reference --check-hash` prints `MATCH`. The phone menu, with stand-ins for the
+  Termux commands: the join code is saved with mode 0600, never shown, and removed from the clipboard;
+  other clipboard text changes nothing; the button starts the documented command; a join file copied by
+  hand is found.
 - `tests/test_coordinator_diag.py` (13, 16): certificate created and then reused with its
   fingerprint, interfaces and advertised address (also explicit), loopback fallback flagged,
   TCP/UDP ports free and in use, an unbindable address, dashboard skipped when disabled,
