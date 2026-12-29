@@ -339,7 +339,8 @@ Every POST except the login form needs `Content-Type: application/json` (415) an
 
 Job body (exactly these keys): `policy` (one of `local`, `round_robin`, `fastest`,
 `most_reliable`, `tesar`), `alpha` (0–1), `image` (a name from `/api/images`),
-`blur_iterations` (1–64), `verification` and `adaptive` (booleans). A matrix job has `matrix_size`
+`blur_iterations` (1–64), `verification`, `check_all` and `adaptive` (booleans; `check_all` only
+together with `verification`). A matrix job has `matrix_size`
 (512, 1024 or 2048) in place of `image` and `blur_iterations`. Control actions: `crash`,
 `leave` (no value), `set_malicious` and `set_drop` (0–1), `set_slowdown` (1 to the worker's
 maximum); they become a `CONTROL` frame (section 3) that a worker obeys only with
@@ -351,7 +352,7 @@ maximum); they become a `CONTROL` frame (section 3) that a worker obeys only wit
 {"coordinator": {"name","address","fingerprint_short","version","lab_mode","demo_controls"},
  "job": {"status": "idle|running|finished|failed","job_id","policy","alpha","image","elapsed_s",
          "tiles_total","tiles_done","tiles_verified","output_correct","differing_pixels",
-         "makespan_s","speedup","repaired_tasks"},
+         "makespan_s","speedup","repaired_tasks","unverified_results","check_all"},
  "grid": {"rows","cols","base_tile","width","height"},
  "tiles": [[code, colour, verified, attempts], ...],
  "workers": [{"id","name","device_class","platform","state","trusted","color","rep","lambda",

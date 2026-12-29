@@ -54,9 +54,9 @@ python -m mdc.worker --join-file liar.join --coordinator 127.0.0.1:50010 --batte
 A walk out of range is silent at first: `SUSPECT` after 3 s, `DEAD` after 6 s.
 
 **Why a new liar and not "Make malicious" on a trusted device?** A device that has earned trust is
-checked only about 1 time in 20 by default. In rehearsal that once ended with a wrong output. If you
+checked only about 1 time in 20 by default, until it is caught once. In rehearsal that once ended with a wrong output. If you
 are asked, say so: it is a real limit, we measured it (experiment E5), and
-`verification.base_prob=1.0` closes it at the price of speed.
+**Check every result** in the job form closes it at the price of speed.
 
 **The α figure, honestly.** "The paper's idea is a trade-off: a fast device may be unreliable. α
 sets the balance. In our measurements, choosing only for speed gave more failed attempts, 5 instead

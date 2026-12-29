@@ -237,7 +237,7 @@ python -m mdc.coordinator --headless --net-log verbose
 | Reconnect with growing, randomized delay | `mdc/worker/worker.py:232-293` |
 | Last resort: the trusted local worker | `mdc/coordinator/scheduler.py:203-218` |
 | SHA-256 of every payload | `mdc/common/protocol.py:398-426`, `mdc/common/protocol.py:481-508` |
-| Re-checking results, strikes, quarantine, repair | `mdc/coordinator/verifier.py:620-651` |
+| Re-checking results, strikes, quarantine, repair | `mdc/coordinator/verifier.py:636-702` |
 | Replicas for unreliable devices | `mdc/coordinator/policies/tesar.py:156-189` |
 | Connection limits, bans after failed logins | `mdc/coordinator/server.py:346-382` |
 
@@ -266,7 +266,7 @@ workers, every output correct.
 
 **What this does not promise.** By default only a sample of results is re-checked. A device that
 behaves well first and cheats later can slip through (experiment E5, `docs/results/README.md`).
-`--set verification.base_prob=1.0` checks everything, at a cost in time.
+`--set verification.check_all=true` checks everything, at a cost in time.
 
 **Demonstrate.** During a job, kill one device:
 

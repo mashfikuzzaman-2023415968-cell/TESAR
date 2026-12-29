@@ -1197,6 +1197,9 @@ Run by Taeen; details in `docs/MANUAL_TEST_PLAN.md`.
 - `experiments/known_devices.py` (E9): TESAR is about a third faster with known unreliable devices, and the
   history does not help cheaters. Numbers: `docs/results/README.md`.
 - Not tried on a real phone yet (manual test M6, step 4).
+- After a first wrong result everything from that device is checked: 78 % instead of 58 % correct jobs after a
+  restart with two cheaters. New mode `verification.check_all` / **Check every result** (E10). Faults in the
+  handling of partial copies and overlapping checks corrected. Numbers: `docs/results/README.md`.
 
 <!-- gate:phase-14 -->
 #### Gate run — Phase 14

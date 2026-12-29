@@ -553,5 +553,10 @@ What tests cannot show is in `docs/MANUAL_TEST_PLAN.md`: other machines, phones,
   caught, the coordinator restarts, the liar gets no work, the honest devices keep their reputation and their
   first results are checked again.
 - `tests/test_experiments.py` (+1): E9 compares jobs of the same round.
+- `tests/test_verifier.py` (+10), `tests/test_e2e_malicious.py` (+2), `tests/test_config.py` (+2): after one
+  strike everything unchecked of that worker is checked, and nothing already confirmed, replaced or
+  finished; such a worker cannot vouch; `check_all` leaves nothing unchecked, waits for the laptop and
+  needs it; an honest copy of part of a chunk is not struck and confirms only its part; an outdated check
+  neither disturbs the check of a newer result nor drops the tiles that are still valid.
 - In a real Chrome: the panel in light, dark and at 360 px, no console errors, before and after a restart
   and after killing the coordinator with SIGKILL.

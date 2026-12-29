@@ -85,16 +85,23 @@ python -m mdc.coordinator.policies.milp_offline --snapshot runs/latest/snapshot.
 
 A new device's first 3 results and then a sample of the rest
 (`verification.base_prob`, more often for low reputation) are re-executed on the trusted local
-worker. A device caught twice returning wrong results is quarantined, and everything it
-produced that was not yet confirmed is recomputed. Try it with one dishonest emulated worker:
+worker. After **one** wrong result everything of that device is checked: what it already
+delivered to this job and all it sends later, also after a restart. After the second it is
+quarantined, and everything it produced that was not yet confirmed is recomputed. Try it with one dishonest emulated worker:
 
 ```bash
 python -m mdc.worker --join-file w1.join --lab-mode --malicious-prob 1.0   # VERIFY, STRIKE, QUARANTINED
 python scripts/local_cluster.py configs/cluster_profiles/hetero_malicious6.yaml
 ```
 
+**Check every result.** When a wrong answer is worse than a slow one, switch on **Check every
+result** in the job form or use `--set verification.check_all=true`. The job then ends only when
+the laptop has confirmed every single result. The laptop repeats all the work, so this is slower
+than not sharing at all; use it to be sure, not to be fast. It needs the local worker.
+
 `report.json` gains `verifications`, `verification_overhead_pct`, `tiebreaks`,
-`free_replica_matches`, `repaired_tasks`, `quarantined` and `detection_latency_s`.
+`free_replica_matches`, `repaired_tasks`, `quarantined`, `detection_latency_s` and `unverified_results` (results nobody
+confirmed; 0 with `check_all`).
 
 ## Trust history
 

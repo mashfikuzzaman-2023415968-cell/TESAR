@@ -133,14 +133,15 @@ The paper found the best time at α = 0.6; its α and ours are on different scal
 → `docs/results/README.md`
 
 **26. How is a dishonest worker detected?**
-The laptop recomputes the first three results of every new device and then a random sample. Two wrong
-results mean quarantine, and everything unchecked from that device is redone.
+The laptop recomputes the first three results of every new device and then a random sample. After one wrong
+result it checks everything from that device, also what it already delivered. Two wrong results mean
+quarantine, and everything unchecked from it is redone.
 → `mdc/coordinator/verifier.py:Verifier.on_accepted`, `mdc/coordinator/verifier.py:Verifier.quarantine`
 
 **27. Can a wrong result still get through?**
-Yes. By default a trusted device is checked about 1 time in 20. With two cheaters among six, only 1 of
-10 jobs was correct; checking everything gave 10 of 10 with 24 % extra computing. It also happened
-once in demo rehearsal. → `mdc/coordinator/verifier.py:Verifier.probability`
+Yes, if no lie is noticed. By default a trusted device is checked about 1 time in 20. With two unknown cheaters
+among six, 3 of 20 jobs were correct; checking half of the results gave 20 of 20. **Check every result** leaves
+nothing unchecked, but then the laptop repeats all the work and the job takes as long as on the laptop alone. → `mdc/coordinator/verifier.py:Verifier.probability`
 
 **28. What if two cheaters agree with each other?**
 Agreement counts only from a device with reputation 0.9 or more of which the laptop itself has
@@ -186,5 +187,5 @@ when more is at stake. → "Future work" in `PROGRESS.md`
 
 **37. Does the system remember devices after a restart?**
 Yes: reputation, strikes and quarantine are in a private file. The first results of every device are still
-checked again, so a good past cannot be abused. With two cheaters among six, 66 % of the jobs after a
-restart were correct with this memory and 50 % without. → `mdc/coordinator/trust.py:TrustHistory`
+checked again, so a good past cannot be abused. With two cheaters among six, 78 % of the jobs after a
+restart were correct with this memory and 69 % without, for half the checks. → `mdc/coordinator/trust.py:TrustHistory`
