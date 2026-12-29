@@ -598,7 +598,7 @@ python -m mdc.worker --join-file laptop-b.join</code></pre>
               <li style="--v:11.6"><code>most_reliable</code><span class="e1__bar"><i></i></span><b>11.6 s</b></li>
               <li style="--v:14.5" class="is-tesar"><code>tesar</code><span class="e1__bar"><i></i></span><b>14.5 s</b></li>
             </ul>
-            <p class="rc__cap">With default settings tesar was not the fastest: its safety copies cost about 3.5 s.</p>
+            <p class="rc__cap">With default settings tesar was not the fastest: its safety copies cost about 3.5 s. With devices it already knows it became about a third faster (E9).</p>
           </article>
 
           <aside class="rc rc--note" data-reveal>
@@ -661,7 +661,7 @@ python -m mdc.worker --join-file laptop-b.join</code></pre>
           </div>
           <div class="acc__item" data-reveal>
             <h3><button type="button" class="acc__btn" aria-expanded="false" aria-controls="faq-3" id="faq-3-b">What happens if a phone returns a wrong result?<span class="acc__icon" aria-hidden="true"></span></button></h3>
-            <div class="acc__panel" id="faq-3" role="region" aria-labelledby="faq-3-b"><div><p>New devices are always checked, and others are sampled. A device caught twice is quarantined, and its unconfirmed work is computed again.</p></div></div>
+            <div class="acc__panel" id="faq-3" role="region" aria-labelledby="faq-3-b"><div><p>New devices are always checked, and others are sampled. A device caught twice is quarantined, also after a restart, and its unconfirmed work is computed again.</p></div></div>
           </div>
           <div class="acc__item" data-reveal>
             <h3><button type="button" class="acc__btn" aria-expanded="false" aria-controls="faq-4" id="faq-4-b">Can it run over the internet?<span class="acc__icon" aria-hidden="true"></span></button></h3>

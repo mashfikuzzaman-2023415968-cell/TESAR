@@ -308,8 +308,8 @@ join code would make the phone unable to connect. `network.advertise_host` or `-
   Every worker that returned the judged-wrong hash gets the strike, so colluders sharing one
   wrong answer are all caught (`test_e2e_malicious.py`, `--collude-key`).
 * **Quarantine.** At `strikes_to_quarantine` (2) strikes, from wrong results or from unsolicited
-  results (one rule), a worker is QUARANTINED for the coordinator's lifetime, also across
-  reconnects (S.8 item 6, the state has no way out); its in-flight attempts are cancelled and
+  results (one rule), a worker is QUARANTINED for good, across reconnects (S.8 item 6, the state
+  has no way out) and restarts (trust history, below); its in-flight attempts are cancelled and
   requeued and every result it produced that is not yet verified is recomputed (retroactive
   repair). A result that still arrives from it is ignored and security-logged
   (`result_from_quarantined`); `wrong_result` and `worker_quarantined` are security events too.
@@ -317,6 +317,22 @@ join code would make the phone unable to connect. `network.advertise_host` or `-
   but the claimant left), `verification_skipped` is emitted and the result stays unverified
   (residual risk 1); when every remote worker is quarantined, the trusted local worker finishes
   the job (`no_remote_workers`).
+
+### Trust history (`coordinator/trust.py`, `tests/test_trust.py`)
+
+`state_dir/trust.json` keeps reputation, strikes and quarantine over restarts. It must not become a way around
+the checks:
+
+* **The checks start again.** Neither the number of checked results nor the right to vouch for others is
+  saved: after every restart the first `probation_tasks` results of each device are recomputed. A
+  device that earned trust and was then compromised still meets them.
+* **Fail closed.** The file is private (0600), written atomically and parsed strictly. If it is damaged
+  or readable by others, the coordinator does not start; going on without it would let quarantined devices in.
+* **Only the operator forgets.** `mdc.cli forget` lifts a quarantine and is security-logged
+  (`device_forgotten`). It is refused while a coordinator runs. Nothing on the network or in the dashboard can do it.
+* **Only coordinator observations** are stored, no secrets. Whoever can change the file is already the
+  operator (residual risk 2).
+* Measured: with two cheaters, more outputs were correct with the history than without it (E9).
 
 ## Phase 11 controls (in place): the dashboard (S.9)
 

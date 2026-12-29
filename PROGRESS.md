@@ -1190,6 +1190,14 @@ Run by Taeen; details in `docs/MANUAL_TEST_PLAN.md`.
   online rule.
 - **A public landing page** for the dashboard.
 
+### After Phase 14: trust history (29 December 2026)
+
+- `mdc/coordinator/trust.py`: reputation, strikes and quarantine survive a restart; `mdc.cli forget`; a
+  **Trust history** panel in the dashboard.
+- `experiments/known_devices.py` (E9): TESAR is about a third faster with known unreliable devices, and the
+  history does not help cheaters. Numbers: `docs/results/README.md`.
+- Not tried on a real phone yet (manual test M6, step 4).
+
 <!-- gate:phase-14 -->
 #### Gate run — Phase 14
 

@@ -96,6 +96,23 @@ python scripts/local_cluster.py configs/cluster_profiles/hetero_malicious6.yaml
 `report.json` gains `verifications`, `verification_overhead_pct`, `tiebreaks`,
 `free_replica_matches`, `repaired_tasks`, `quarantined` and `detection_latency_s`.
 
+## Trust history
+
+The coordinator remembers every enrolled device in `<state_dir>/trust.json`: reputation, strikes, quarantine and
+the reputation after each of its last 30 jobs. It is saved after every job and at every strike. The
+dashboard shows it under **Trust history**.
+
+- Quarantine is permanent. To give a device another chance, stop the coordinator and run:
+
+  ```bash
+  python -m mdc.cli forget --name liar
+  ```
+
+- After a restart the first three results of every device are checked again, however good its past.
+- Revoking a device also erases its history.
+- A damaged file stops the coordinator with a message. Deleting the file forgets every device,
+  including the quarantined ones.
+
 ## Dashboard
 
 The coordinator also serves a browser dashboard at

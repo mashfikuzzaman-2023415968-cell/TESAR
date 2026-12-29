@@ -810,3 +810,12 @@ from a seed, so nothing large is sent to a phone; sending them would make the li
 exact int32 numbers sent as bytes, so the protocol keeps its single array type and the verifier compares
 them like tiles. An optimised library on the laptop alone would be faster: the task is a load to share,
 not a fast way to multiply. Checked with `tests/test_matmul.py`.
+
+**2026-12-29 — After Phase 14 — The coordinator remembers its devices (`trust.py`), beyond spec S.8.6 and Phase 7.** The
+specification keeps reputation and quarantine for one coordinator run. Until now a restart therefore let a
+quarantined device back in, although the README called quarantine permanent, and TESAR paid again for
+copies of devices it had known. E9 measured the second effect before the feature was built. Choices:
+the number of checked results is not saved, so checks start again after a restart; a damaged file stops
+the coordinator instead of being ignored; old records do not fade with time, because `tesar` never
+excludes a device for a low reputation, so an unlucky one keeps getting work and can recover; `mdc.cli
+forget` gives a device a second chance.

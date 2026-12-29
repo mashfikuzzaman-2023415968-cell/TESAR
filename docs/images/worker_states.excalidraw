@@ -29,7 +29,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "dashed",
       "strokeWidth": 2,
-      "updated": 1798556340473,
+      "updated": 1798559571044,
       "version": 1,
       "versionNonce": 589236937
     },
@@ -65,7 +65,7 @@
       "strokeWidth": 2,
       "text": "Connected",
       "textAlign": "left",
-      "updated": 1798556340473,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 994620812,
       "verticalAlign": "top"
@@ -96,7 +96,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1798556340473,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 883073753
     },
@@ -132,7 +132,7 @@
       "strokeWidth": 2,
       "text": "CONNECTING",
       "textAlign": "left",
-      "updated": 1798556340473,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 1102815133,
       "verticalAlign": "top"
@@ -169,7 +169,7 @@
       "strokeWidth": 2,
       "text": "logging in",
       "textAlign": "left",
-      "updated": 1798556340473,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 789666316,
       "verticalAlign": "top"
@@ -200,7 +200,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1798556340474,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 342759536
     },
@@ -236,7 +236,7 @@
       "strokeWidth": 2,
       "text": "PROBING",
       "textAlign": "left",
-      "updated": 1798556340474,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 1526867130,
       "verticalAlign": "top"
@@ -273,7 +273,7 @@
       "strokeWidth": 2,
       "text": "measuring speed",
       "textAlign": "left",
-      "updated": 1798556340474,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 643797583,
       "verticalAlign": "top"
@@ -304,7 +304,7 @@
       "strokeColor": "#2f9e44",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1798556340474,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 802311027
     },
@@ -340,7 +340,7 @@
       "strokeWidth": 2,
       "text": "ACTIVE",
       "textAlign": "left",
-      "updated": 1798556340474,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 1499622523,
       "verticalAlign": "top"
@@ -377,7 +377,7 @@
       "strokeWidth": 2,
       "text": "gets work",
       "textAlign": "left",
-      "updated": 1798556340474,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 378313656,
       "verticalAlign": "top"
@@ -408,7 +408,7 @@
       "strokeColor": "#e8590c",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1798556340474,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 1189383786
     },
@@ -444,7 +444,7 @@
       "strokeWidth": 2,
       "text": "SUSPECT",
       "textAlign": "left",
-      "updated": 1798556340474,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 494305672,
       "verticalAlign": "top"
@@ -481,7 +481,7 @@
       "strokeWidth": 2,
       "text": "no pong for 3 s",
       "textAlign": "left",
-      "updated": 1798556340474,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 1231544441,
       "verticalAlign": "top"
@@ -526,7 +526,7 @@
       "strokeColor": "#343a40",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1798556340474,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 597148675
     },
@@ -562,7 +562,7 @@
       "strokeWidth": 2,
       "text": "logged in",
       "textAlign": "left",
-      "updated": 1798556340474,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 1673987758,
       "verticalAlign": "top"
@@ -607,7 +607,7 @@
       "strokeColor": "#343a40",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1798556340474,
+      "updated": 1798559571045,
       "version": 1,
       "versionNonce": 1427316858
     },
@@ -643,7 +643,7 @@
       "strokeWidth": 2,
       "text": "measured",
       "textAlign": "left",
-      "updated": 1798556340474,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 1593451903,
       "verticalAlign": "top"
@@ -688,7 +688,7 @@
       "strokeColor": "#343a40",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1798556340474,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 112076455
     },
@@ -724,7 +724,7 @@
       "strokeWidth": 2,
       "text": "pong or not",
       "textAlign": "left",
-      "updated": 1798556340474,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 926391768,
       "verticalAlign": "top"
@@ -755,7 +755,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1798556340474,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 1763182589
     },
@@ -791,7 +791,7 @@
       "strokeWidth": 2,
       "text": "DEAD or LEFT",
       "textAlign": "left",
-      "updated": 1798556340474,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 573536569,
       "verticalAlign": "top"
@@ -828,7 +828,7 @@
       "strokeWidth": 2,
       "text": "connection closed",
       "textAlign": "left",
-      "updated": 1798556340474,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 158082120,
       "verticalAlign": "top"
@@ -859,7 +859,7 @@
       "strokeColor": "#c92a2a",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1798556340474,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 1035502480
     },
@@ -895,7 +895,7 @@
       "strokeWidth": 2,
       "text": "QUARANTINED",
       "textAlign": "left",
-      "updated": 1798556340474,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 1534443804,
       "verticalAlign": "top"
@@ -903,9 +903,9 @@
     {
       "id": "q_2",
       "type": "text",
-      "x": 1261.03125,
+      "x": 1304.390625,
       "y": 416.75,
-      "width": 249.9375,
+      "width": 163.21875,
       "height": 25,
       "angle": 0,
       "autoResize": true,
@@ -923,16 +923,16 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "until the coordinator restarts",
+      "originalText": "also after a restart",
       "roughness": 1,
       "roundness": null,
       "seed": 1985255379,
       "strokeColor": "#343a40",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "until the coordinator restarts",
+      "text": "also after a restart",
       "textAlign": "left",
-      "updated": 1798556340475,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 1715386029,
       "verticalAlign": "top"
@@ -977,7 +977,7 @@
       "strokeColor": "#343a40",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1798556340475,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 1494022467
     },
@@ -1013,7 +1013,7 @@
       "strokeWidth": 2,
       "text": "no pong for 6 s, connection",
       "textAlign": "left",
-      "updated": 1798556340475,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 2057386258,
       "verticalAlign": "top"
@@ -1050,7 +1050,7 @@
       "strokeWidth": 2,
       "text": "lost, or it said BYE",
       "textAlign": "left",
-      "updated": 1798556340475,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 596258893,
       "verticalAlign": "top"
@@ -1095,7 +1095,7 @@
       "strokeColor": "#c92a2a",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1798556340475,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 1956045514
     },
@@ -1131,7 +1131,7 @@
       "strokeWidth": 2,
       "text": "two strikes",
       "textAlign": "left",
-      "updated": 1798556340475,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 506840557,
       "verticalAlign": "top"
@@ -1176,7 +1176,7 @@
       "strokeColor": "#c92a2a",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1798556340475,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 389540096
     },
@@ -1212,7 +1212,7 @@
       "strokeWidth": 2,
       "text": "two strikes",
       "textAlign": "left",
-      "updated": 1798556340475,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 24100457,
       "verticalAlign": "top"
@@ -1261,7 +1261,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1798556340475,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 877616273
     },
@@ -1297,7 +1297,7 @@
       "strokeWidth": 2,
       "text": "reconnects",
       "textAlign": "left",
-      "updated": 1798556340475,
+      "updated": 1798559571046,
       "version": 1,
       "versionNonce": 1877563587,
       "verticalAlign": "top"

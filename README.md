@@ -132,6 +132,8 @@ does, open the dashboard: its address and the file with the login token are in t
 **Failures and trust**
 - Heartbeats (ACTIVE → SUSPECT → DEAD), timeouts per attempt, late results, retries, reconnects
 - Result verification with probation, sampling, tie-breaks, strikes and permanent quarantine
+- **Trust history:** reputation, strikes and quarantine survive a restart, and the dashboard shows how each
+  device earned or lost its trust
 - Recomputation of a quarantined device's unconfirmed work and of everything derived from it
 - Colluding devices that agree on the same wrong answer are caught together
 
@@ -161,6 +163,11 @@ results with valid checksums. Here every result was re-checked (`verification.ba
 output is still correct.
 
 ![A device quarantined for wrong results; the output is still correct](docs/images/dashboard_quarantine.png)
+
+**Remembering who deserves trust.** After a restart the laptop still knows its devices. `bad-phone` got one
+strike before the restart and the second one after it.
+
+![Trust history: each device's reputation after every job, its results, strikes and a verdict](docs/images/dashboard_trust.png)
 
 **Seen from outside.** Wireshark shows the TCP and TLS 1.3 handshakes and then only encrypted data. How to
 try it: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md#extra-is-it-really-encrypted-wireshark).
@@ -300,7 +307,7 @@ started a second worker; all are fixed. Matrix jobs have not run on a real phone
 
 ## Results
 
-Seven experiments with emulated devices, 585 runs, each experiment on a single laptop, means with 95 %
+Eight experiments with emulated devices, 927 jobs, each experiment on a single laptop, means with 95 %
 confidence intervals. As devices drop more results, `round_robin` slows from 1.0 s to 14.3 s while `tesar` stays near 5 s; every one of the 60
 outputs was correct.
 
@@ -315,13 +322,24 @@ lost, so they stay on. Mean job time, 10 runs each:
 | Unreliable cluster (E1) | 7.8 s | **5.7 s** |
 | 20 % of tasks silently lost | **1.6 s** | 4.8 s |
 
+**Does remembering devices help?** Yes. With devices it knows, TESAR sends few copies. Mean job time after a
+restart (E9), 9 jobs each:
+
+| | TESAR with trust history | TESAR without | `round_robin` | `fastest` |
+|---|---|---|---|---|
+| Unreliable cluster | **3.8 s** | 5.8 s | 4.2 s | 4.3 s |
+| Reliable devices | 3.5 s | 4.4 s | **1.7 s** | 2.8 s |
+
+It does not help cheaters: with two among six devices, 66 % of the jobs after a restart were correct with the
+history and 50 % without it, at half the number of checks. For more, check more results.
+
 **Is our formula better than the paper's?** No, and not worse: on 25 saved jobs, with devices whose
 track record is known, both chose equally reliable plans at equal speed. What this project adds is the running system: decisions during the job,
 recovery and verification. Method and limits:
 [docs/TESAR_ALIGNMENT.md](docs/TESAR_ALIGNMENT.md#the-two-formulas-compared).
 
-What did not work as hoped is reported too: on a reliable cluster `tesar` pays for replicas nobody
-needs, and the default sampling rate does not stop two cheaters. All results and their honest
+What did not work as hoped is reported too: on a reliable cluster `tesar` is
+slower than the simpler policies, and the default sampling rate does not stop two cheaters. All results and their honest
 reading: [docs/results/README.md](docs/results/README.md); the design of the experiments:
 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md).
 
@@ -358,6 +376,7 @@ python scripts/phase_gate.py --phase "$(cat .phase)"                      # ever
 python experiments/run_matrix.py configs/experiments/e1_baselines.yaml    # --dry-run lists the runs
 python experiments/plots.py runs/e1_baselines
 python experiments/paper_formula.py runs/e7_milp_small                    # the paper's formula against ours, after E7
+python experiments/known_devices.py                                       # E9: known against unknown devices
 ```
 
 ## Documentation
@@ -379,8 +398,8 @@ python experiments/paper_formula.py runs/e7_milp_small                    # the 
 - The open manual tests: two laptops, a second phone, walking out of range, and a matrix job on a phone
   ([docs/MANUAL_TEST_PLAN.md](docs/MANUAL_TEST_PLAN.md))
 - Energy constants calibrated from longer battery measurements
-- Better starting reputations, so that unknown devices need fewer backup copies in the first job;
-  simply sending fewer copies did not pass our test (E8)
+- Better starting reputations for devices that were never seen before; simply sending fewer copies did not
+  pass our test (E8), remembering known devices did (E9)
 - A lower default α, tested in complete jobs
 - Persistent job state, so a job survives a coordinator restart
 - More task types behind a versioned interface

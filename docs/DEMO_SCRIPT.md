@@ -12,6 +12,9 @@ Prepare three terminals, each with `source .venv/bin/activate`, and a browser.
 # once: the join code of the dishonest device for step 5
 python -m mdc.cli enroll --name liar
 
+# after a rehearsal, with the coordinator stopped: the liar was caught and would stay blocked
+python -m mdc.cli forget --name liar
+
 # terminal 1: coordinator with demo controls
 python -m mdc.coordinator --set security.lab_mode=true --set dashboard.demo_controls=true
 
@@ -25,7 +28,7 @@ python scripts/local_cluster.py configs/cluster_profiles/hetero5.yaml --extra-ar
    that file on the projector.**
 3. **Run one warm-up job:** New job, policy `tesar`, α 0.5, `test_2048.png`, blur iterations 64. This
    matters: at first every device is unknown, so TESAR sends safety copies and may be no faster than
-   the laptop alone. After one job it knows the devices.
+   the laptop alone. After one job it knows the devices, and it remembers them after a restart.
 4. Open `docs/results/e2_alpha_sweep/e2_tradeoff_curve.png` in another tab.
 
 ## The demo
@@ -59,6 +62,14 @@ are asked, say so: it is a real limit, we measured it (experiment E5), and
 sets the balance. In our measurements, choosing only for speed gave more failed attempts, 5 instead
 of 3 per job, as expected. A gain in speed we could not show: our emulated devices share one laptop,
 and five runs per point leave wide error bars."
+
+## Extra: "Does it remember?" (trust history)
+
+About 30 seconds, best right after the liar. Scroll to **Trust history**: every device's reputation
+after each job, and the liar quarantined. Stop the coordinator with Ctrl+C, start it with the same command and
+log in again: the honest devices reconnect by themselves with their reputation, and the liar is
+still blocked. Say: "It remembers who deserves trust. That made our policy about a third faster with unreliable
+devices, and cheaters cannot wait for a restart." Tried on one laptop with emulated devices.
 
 ## What rehearsal showed
 

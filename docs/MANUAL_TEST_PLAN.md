@@ -102,6 +102,7 @@ After step 5, B needs a new join file under a new name.
 | 1 | `python -m mdc.cli enroll --name liar`; start it with `--join-file liar.join --lab-mode --malicious-prob 1.0`, with honest workers connected | It joins like any other device | Joined and ACTIVE | P | |
 | 2 | Run a job | `VERIFY mismatch`, `STRIKE` twice, `QUARANTINED`, `REPAIR`; output correct | Two strikes, `QUARANTINED`, 9 tasks repaired after the quarantine; output correct | P | Two honest workers, 16 blur iterations |
 | 3 | Restart the liar and run another job | Still quarantined, no tasks | Still quarantined, 0 tasks; output correct | P | |
+| 4 | Restart the coordinator, look at **Trust history**, run another job | The devices keep their reputation; the liar is still quarantined, no tasks | | | Added 29 December; so far only tried with emulated devices |
 
 ## M7 Dashboard in a real browser
 

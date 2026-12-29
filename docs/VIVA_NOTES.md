@@ -120,10 +120,10 @@ that one succeeds is 90 %. The first result wins.
 
 **24. Why was TESAR not the fastest in your experiments?**
 In E1 it took 14.5 s, the simpler policies about 11 s. New devices start at reputation 0.5, so at first
-almost everything is sent more than once. Once devices are known this changes: in demo rehearsals a
-second job took 6–8 s against 11 s locally. That was not a controlled experiment. We then tested sending
-fewer copies (E8): faster when little goes wrong, but three times slower when 20 % of the tasks get
-lost. So we kept the copies.
+almost everything is sent more than once. Sending fewer copies (E8) was faster when little went wrong, but
+three times slower when 20 % of the tasks got lost, so we kept them. Remembering devices worked (E9): with
+unreliable but known devices TESAR took 3.8 s, `round_robin` 4.2 s, `fastest` 4.3 s. With perfectly
+reliable devices `round_robin` still wins.
 → `docs/results/README.md`, `docs/DEMO_SCRIPT.md`
 
 **25. Did you find the trade-off the paper describes?**
@@ -181,5 +181,10 @@ faster on the laptop alone, so we do not claim a gain there. The workers use exa
 so all devices return the same bytes; the final check uses the library, as an independent method.
 
 **36. What would you do next?**
-Measure with real phones, choose better starting values for unknown devices, and check more often
+Measure with real phones, choose better starting values for devices never seen before, and check more often
 when more is at stake. → "Future work" in `PROGRESS.md`
+
+**37. Does the system remember devices after a restart?**
+Yes: reputation, strikes and quarantine are in a private file. The first results of every device are still
+checked again, so a good past cannot be abused. With two cheaters among six, 66 % of the jobs after a
+restart were correct with this memory and 50 % without. → `mdc/coordinator/trust.py:TrustHistory`
