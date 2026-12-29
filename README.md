@@ -158,6 +158,11 @@ output is still correct.
 
 ![A device quarantined for wrong results; the output is still correct](docs/images/dashboard_quarantine.png)
 
+**Seen from outside.** Wireshark shows the TCP and TLS 1.3 handshakes and then only encrypted data; how to
+show it: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md#extra-is-it-really-encrypted-wireshark).
+
+![Wireshark during a job: TCP handshake, TLS 1.3, then only Application Data](docs/images/wireshark_tls.png)
+
 **Light and dark.** The dashboard follows the system theme or its own switch.
 
 | Light | Dark |

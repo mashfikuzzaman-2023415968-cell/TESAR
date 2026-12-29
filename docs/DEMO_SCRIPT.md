@@ -83,6 +83,41 @@ One laptop, 21 December 2026, driven through the dashboard's own API.
 | A crashed device should come back | Stop terminal 2 with Ctrl+C and start it again |
 | Nothing works | Show the dashboard screenshots in `docs/images/` and the figures in `docs/results/` |
 
+## Extra: "Is it really encrypted?" (Wireshark)
+
+Not part of the five minutes; about 30 seconds if somebody asks. Wireshark shows what an outsider on
+the network sees. Install it before the day, with your user in the `wireshark` group.
+
+1. Double-click the interface: **Loopback: lo** for emulated devices, the Wi-Fi interface for phones.
+   Workers on the laptop itself always appear on `lo`, even with the laptop's Wi-Fi address.
+2. Type a display filter from the table, press Enter, and start a job.
+3. Right-click a packet, **Follow → TCP Stream**: only scrambled bytes.
+
+| Display filter | What appears | Shows |
+|---|---|---|
+| `tcp.port == 50010` | All traffic between coordinator and workers | Real TCP connections |
+| `tcp.flags.syn == 1 && tcp.flags.ack == 0` | The first packet of every connection | One connection per device, plus the local worker |
+| `tls.handshake.type == 2` | One `Server Hello` per connection | TLS 1.3 on each of them |
+| `tcp contains "TASK_ASSIGN"` | **Nothing**, while the console prints `TASK_ASSIGN` lines | The messages cannot be read |
+| `udp contains "MDC_BEACON"` (Wi-Fi interface) | Readable text, once a second | Discovery is public on purpose, see below |
+
+![Wireshark during a job: TCP handshake, TLS 1.3, then only Application Data](images/wireshark_tls.png)
+
+Say: "Our console shows what we send. Wireshark shows what a stranger sees: that two devices talk and
+how much, but not what they say."
+
+- **Capture before the devices connect,** or restart a worker; otherwise the handshakes are missing.
+- **Do not search for `MDC1`.** Four letters turn up by chance in megabytes of encrypted data, and that
+  looks like a leak. It happened in our test.
+- **The beacon is not encrypted.** It tells new devices the laptop's address, port, computer name and
+  certificate fingerprint, and no secret. A forged beacon does not help an attacker, because workers
+  accept only the certificate pinned in their join code. The computer name is visible to everybody on the
+  Wi-Fi, and on the projector.
+- **Never publish a capture of a Wi-Fi interface:** it can contain the laptop's other traffic.
+
+Tried on 29 December 2026 with Wireshark 4.4.5: five emulated devices on `lo`, one job with correct
+output, 6 connections, all TLS 1.3; the beacon on Wi-Fi. A capture with a real phone is still to be done.
+
 ## One line per lab requirement
 
 - **R1 sockets:** "Only Python's own `socket`, `ssl` and `asyncio`; the protocol, HTTP and WebSocket
