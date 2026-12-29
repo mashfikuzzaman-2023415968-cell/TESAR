@@ -148,8 +148,9 @@ Workers execute only these kinds — no code, pickles or module names ever cross
 | `matmul` | `seed` (≥ 0), `n` (a multiple of 128, ≤ 2048), `row`, `col` (block position) | none | uint8 128 × 512: the 128 × 128 block of the product as little-endian int32 |
 
 `halo = r * iters + 1`. Both sides enforce the limits; the worker uses its own copy.
-A worker package built before `matmul` existed refuses matrix tasks, so copy the current zip to every
-phone before running a matrix job.
+A worker package built before `matmul` existed treats a matrix task as an invalid message and closes the
+connection each time, which lowers its reputation. The others finish the job, but copy the current zip
+to every phone first.
 
 ## 4. Handshake (inside TLS)
 

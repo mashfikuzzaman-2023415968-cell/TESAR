@@ -177,6 +177,10 @@ def test_wrong_types_rejected(override: str, fragment: str) -> None:
         "job.type=video",
         "job.blur_radius=6",  # above security.max_task_params.blur_radius
         "job.blur_iterations=0",
+        "job.matrix_size=1000",
+        "job.matrix_size=4096",
+        "experiment.seed=-1",
+        "experiment.seed=4294967296",
         "job.edge_threshold=256",
         "workers.default_slots=9",
         "workers.min_battery_pct=101",

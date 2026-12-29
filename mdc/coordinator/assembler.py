@@ -99,6 +99,14 @@ def wrong_tiles(job: Job, reference: Any) -> int:
     return count
 
 
+def wrong_numbers(output: npt.NDArray[Any], reference: npt.NDArray[Any]) -> tuple[int, int]:
+    """``(wrong numbers, blocks that contain one)`` of a matrix product."""
+    wrong = output != reference
+    side = len(wrong) // MATRIX_BLOCK
+    blocks = wrong.reshape(side, MATRIX_BLOCK, side, MATRIX_BLOCK).any(axis=(1, 3))
+    return int(np.count_nonzero(wrong)), int(np.count_nonzero(blocks))
+
+
 class Assembler:
     """Computes the reference and finishes jobs."""
 
@@ -136,14 +144,13 @@ class Assembler:
             output = summary["output"]
             await loop.run_in_executor(None, np.save, self.output_dir / "product.npy", output)
             if reference is not None:
-                wrong = output != reference
-                side = len(wrong) // MATRIX_BLOCK
-                blocks = wrong.reshape(side, MATRIX_BLOCK, side, MATRIX_BLOCK).any(axis=(1, 3))
-                differing = int(np.count_nonzero(wrong))
+                differing, blocks = await loop.run_in_executor(
+                    None, wrong_numbers, output, reference
+                )
                 result.update(
                     output_correct=differing == 0,
                     differing_pixels=differing,  # numbers, for a matrix
-                    wrong_results_reached_final=int(np.count_nonzero(blocks)),
+                    wrong_results_reached_final=blocks,
                 )
         else:
             result["digest"] = summary["digest"]

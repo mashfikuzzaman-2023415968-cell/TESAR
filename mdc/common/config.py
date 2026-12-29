@@ -531,6 +531,9 @@ def _check_ranges(cfg: Config) -> None:  # noqa: PLR0915 - a flat list of checks
         f"job.matrix_size must be a multiple of {MATRIX_BLOCK} up to {MAX_MATRIX_SIZE}",
     )
 
+    # Task seeds are made from it and must stay below 2**63.
+    _check(0 <= cfg.experiment.seed < 2**32, "experiment.seed must be in 0..2**32-1")
+
     w = cfg.workers
     _check(1 <= w.default_slots <= MAX_SLOTS, "workers.default_slots must be in 1..8")
     _check(0 <= w.prefetch <= MAX_PREFETCH, "workers.prefetch must be in 0..8")
