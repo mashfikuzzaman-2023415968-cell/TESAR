@@ -42,6 +42,7 @@ JOB = {
     "image": "test_512.png",
     "blur_iterations": 4,
     "verification": True,
+    "check_all": False,
     "adaptive": True,
 }
 LAB = ("security.lab_mode=true", "dashboard.demo_controls=true")
@@ -59,6 +60,7 @@ JOB_KEYS = {
     "output_correct",
     "differing_pixels",
     "makespan_s",
+    "check_all",
 }
 WORKER_KEYS = {
     "id",
@@ -127,6 +129,8 @@ async def test_job_start_then_conflict(tmp_state_dir: Path) -> None:
         ({"blur_iterations": 4.0}, "bad_blur_iterations"),
         ({"verification": "yes"}, "bad_verification"),
         ({"adaptive": 1}, "bad_adaptive"),
+        ({"check_all": 1}, "bad_check_all"),
+        ({"check_all": True, "verification": False}, "bad_check_all"),
         ({"extra": 1}, "bad_fields"),
     ],
 )

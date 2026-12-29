@@ -74,8 +74,9 @@ MAX_IMAGE_NAME = 255
 MAX_BLUR = 64
 LOGIN_ERROR_HIDDEN = b'<p id="login-error" hidden>'
 LOGIN_ERROR_SHOWN = b'<p id="login-error">'
-JOB_KEYS = frozenset({"policy", "alpha", "image", "blur_iterations", "verification", "adaptive"})
-MATRIX_JOB_KEYS = frozenset({"policy", "alpha", "matrix_size", "verification", "adaptive"})
+_COMMON_KEYS = {"policy", "alpha", "verification", "check_all", "adaptive"}
+JOB_KEYS = frozenset({*_COMMON_KEYS, "image", "blur_iterations"})
+MATRIX_JOB_KEYS = frozenset({*_COMMON_KEYS, "matrix_size"})
 MATRIX_SIZES = frozenset({512, 1024, 2048})  # what the form offers
 CONTROL_KEYS = frozenset({"action", "value"})
 MIME = {
@@ -129,9 +130,11 @@ def validate_job(body: dict[str, Any], images: list[str]) -> dict[str, Any]:
         blur = body["blur_iterations"]
         if type(blur) is not int or not 1 <= blur <= MAX_BLUR:
             raise HttpError(400, "bad_blur_iterations")
-    for key in ("verification", "adaptive"):
+    for key in ("verification", "check_all", "adaptive"):
         if type(body[key]) is not bool:
             raise HttpError(400, f"bad_{key}")
+    if body["check_all"] and not body["verification"]:
+        raise HttpError(400, "bad_check_all")
     return body
 
 

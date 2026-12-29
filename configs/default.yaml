@@ -118,6 +118,7 @@ verification:
   probation_tasks: 3              # first N results of a new worker are always verified
   strikes_to_quarantine: 2
   prefer_local_verifier: true
+  check_all: false                # check every result; slower, needs the local worker
 
 dashboard:
   enabled: true

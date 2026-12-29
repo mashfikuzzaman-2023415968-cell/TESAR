@@ -246,6 +246,7 @@ class VerificationConfig:
     probation_tasks: int = 3
     strikes_to_quarantine: int = 2
     prefer_local_verifier: bool = True
+    check_all: bool = False
 
 
 @dataclass
@@ -593,6 +594,10 @@ def _check_ranges(cfg: Config) -> None:  # noqa: PLR0915 - a flat list of checks
     _check(v.low_rep_boost >= 0, "verification.low_rep_boost must be >= 0")
     _check(v.probation_tasks >= 0, "verification.probation_tasks must be >= 0")
     _check(v.strikes_to_quarantine >= 1, "verification.strikes_to_quarantine must be >= 1")
+    _check(
+        not v.check_all or (v.enabled and cfg.workers.local_worker),
+        "verification.check_all needs verification.enabled and workers.local_worker",
+    )
 
     d = cfg.dashboard
     _check(0 <= d.port <= MAX_PORT, "dashboard.port must be in 0..65535")

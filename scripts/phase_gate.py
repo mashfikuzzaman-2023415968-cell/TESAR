@@ -1222,6 +1222,7 @@ def check_p11(gate: Gate) -> str:
         "image": "test_512.png",
         "blur_iterations": 4,
         "verification": True,
+        "check_all": False,
         "adaptive": True,
     }
     header_names = (

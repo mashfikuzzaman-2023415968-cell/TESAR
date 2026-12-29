@@ -105,6 +105,32 @@ async def test_e2e_occasional_liar_with_full_verification_output_correct(
     assert report["wrong_results_reached_final"] == 0
 
 
+@pytest.mark.parametrize("prefer_local", ["true", "false"])
+async def test_e2e_check_all_leaves_nothing_unchecked(
+    coordinator, enrolled, worker_proc, prefer_local
+) -> None:  # type: ignore[no-untyped-def]
+    flags = {
+        "sometimes": ("--lab-mode", "--malicious-prob", "0.2", "--seed", "5"),
+        "honest-a": (),
+        "honest-b": (),
+    }
+    coord, _, _ = await _start(
+        coordinator,
+        enrolled,
+        worker_proc,
+        flags,
+        "scheduler.policy=tesar",
+        "verification.check_all=true",
+        f"verification.prefer_local_verifier={prefer_local}",
+    )
+    report = await coord.run_job(timeout_s=150)
+    assert report["output_correct"] is True
+    assert report["unverified_results"] == 0
+    assert report["verifications_skipped"] == 0
+    for name in ("honest-a", "honest-b"):
+        assert next(r for r in coord.registry if r.name == name).strikes == 0
+
+
 async def test_e2e_verification_off_lets_wrong_results_through(
     coordinator, enrolled, worker_proc
 ) -> None:  # type: ignore[no-untyped-def]

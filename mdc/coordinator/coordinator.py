@@ -308,8 +308,11 @@ class Coordinator:
         self.scheduler.trigger()
         # Optimistic execution, verified completion (Phase 10): final may run only
         # when no verification check is outstanding.
-        if self.job is not None and self.job.final_ready() and self.verifier.outstanding() == 0:
+        if self.job is not None and self._complete(self.job):
             self._job_done.set()
+
+    def _complete(self, job: Job) -> bool:
+        return job.final_ready() and self.verifier.outstanding() == 0
 
     def local_active(self) -> bool:
         """True once the trusted local worker is ACTIVE."""
@@ -431,9 +434,13 @@ class Coordinator:
         self.verifier.start_job(job)
         self.scheduler.start_job(job)
         try:
-            finished = await wait_event(self._job_done, timeout_s if timeout_s is not None else 1e9)
-            if not finished:
-                raise JobFailed(f"job did not finish within {timeout_s} s")
+            limit = timeout_s if timeout_s is not None else 1e9
+            while True:
+                if not await wait_event(self._job_done, t0 + limit - monotonic()):
+                    raise JobFailed(f"job did not finish within {timeout_s} s")
+                if self._complete(job):
+                    break
+                self._job_done.clear()  # a strike came in just before we woke up
             makespan = monotonic() - t0
             job.end_t = monotonic()
             self.scheduler.stop_job()
@@ -479,6 +486,7 @@ class Coordinator:
         "job.matrix_size",
         "job.blur_iterations",
         "verification.enabled",
+        "verification.check_all",
         "chunking.adaptive",
     )
 

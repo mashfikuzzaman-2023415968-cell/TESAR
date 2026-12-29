@@ -216,6 +216,7 @@ class CoordinatorBackend:
                 "job_id": None,
                 "policy": c.cfg.scheduler.policy,
                 "alpha": c.cfg.scheduler.alpha,
+                "check_all": c.cfg.verification.check_all,
                 "type": c.cfg.job.type,
                 "image": Path(c.cfg.job.image_path).name,
                 "elapsed_s": 0.0,
@@ -236,6 +237,7 @@ class CoordinatorBackend:
             "job_id": job.job_id,
             "policy": job.policy or c.cfg.scheduler.policy,
             "alpha": job.policy_params.get("alpha", c.cfg.scheduler.alpha),
+            "check_all": c.cfg.verification.check_all,
             "type": job.job_type,
             "image": Path(c.cfg.job.image_path).name,
             "elapsed_s": round(elapsed, 2),
@@ -247,6 +249,7 @@ class CoordinatorBackend:
             "makespan_s": report.get("makespan_s") if report else None,
             "speedup": report.get("speedup") if report else None,
             "repaired_tasks": report.get("repaired_tasks") if report else None,
+            "unverified_results": report.get("unverified_results") if report else None,
         }
 
     @staticmethod
@@ -428,6 +431,7 @@ class CoordinatorBackend:
             "scheduler.policy": params["policy"],
             "scheduler.alpha": float(params["alpha"]),
             "verification.enabled": bool(params["verification"]),
+            "verification.check_all": bool(params["check_all"]),
             "chunking.adaptive": bool(params["adaptive"]),
         }
         if "matrix_size" in params:
