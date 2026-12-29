@@ -129,9 +129,9 @@ async def test_job_start_then_conflict(tmp_state_dir: Path) -> None:
         ({"blur_iterations": 4.0}, "bad_blur_iterations"),
         ({"verification": "yes"}, "bad_verification"),
         ({"adaptive": 1}, "bad_adaptive"),
+        ({"extra": 1}, "bad_fields"),
         ({"check_all": 1}, "bad_check_all"),
         ({"check_all": True, "verification": False}, "bad_check_all"),
-        ({"extra": 1}, "bad_fields"),
     ],
 )
 async def test_job_body_is_validated_strictly(
