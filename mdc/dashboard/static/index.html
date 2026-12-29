@@ -180,6 +180,32 @@
       </section>
     </div>
 
+    <section id="trust-card" class="card" aria-labelledby="trust-title">
+      <div class="card-head">
+        <div>
+          <h2 id="trust-title" class="card-title">Trust history</h2>
+          <p class="muted card-sub">What this laptop remembers about each device, also after a restart</p>
+        </div>
+      </div>
+      <p id="trust-empty" class="muted">Nothing yet. After its first job, a device appears here.</p>
+      <div id="trust-wrap" class="table-wrap" hidden>
+        <table class="table">
+          <caption class="visually-hidden">Trust history</caption>
+          <thead>
+            <tr>
+              <th scope="col">Device</th>
+              <th scope="col">Reputation after each job</th>
+              <th scope="col">Now</th>
+              <th scope="col">Good / failed / wrong</th>
+              <th scope="col">Strikes</th>
+              <th scope="col">Verdict</th>
+            </tr>
+          </thead>
+          <tbody id="trust-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <section id="events-card" class="card events-card" aria-labelledby="events-title">
       <div class="card-head events-head">
         <h2 id="events-title" class="card-title">Events</h2>

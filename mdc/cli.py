@@ -7,6 +7,8 @@ Enrollment and certificate commands (Phase 1, spec S.4.4):
   of the join code instead (for phones). The code itself is never echoed.
 * ``revoke --name NAME`` — the device's secret stops working immediately.
 * ``rotate-secret --name NAME --out FILE`` — new secret, same worker id.
+* ``forget --name NAME`` — erase the device's trust history (reputation, strikes,
+  quarantine), e.g. after repairing it. The coordinator must be stopped.
 * ``list-devices`` — table of devices; never prints secrets.
 * ``show-fingerprint`` — the pinned certificate fingerprint.
 * ``rotate-cert --yes [--reissue-dir DIR]`` — new certificate; all join codes
@@ -173,6 +175,18 @@ def cmd_rotate_secret(res: _Resources, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_forget(res: _Resources, args: argparse.Namespace) -> int:
+    """Erase what the coordinator remembers about a device."""
+    from mdc.coordinator.trust import forget
+
+    if not forget(res.registry, args.name):
+        print(f"Nothing is remembered about {args.name}.")
+        return 0
+    res.security_log.emit("device_forgotten", name=args.name)
+    print(f"Forgot {args.name}: it starts again as an unknown device, not quarantined.")
+    return 0
+
+
 def cmd_list_devices(res: _Resources, args: argparse.Namespace) -> int:
     """Print enrolled devices (no secrets)."""
     registry = res.registry
@@ -311,6 +325,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--qr", action="store_true", help="print an ASCII QR code")
     p = add("revoke", "revoke a device")
     p.add_argument("--name", required=True)
+    p = add("forget", "erase a device's reputation, strikes and quarantine")
+    p.add_argument("--name", required=True)
     p = add("rotate-secret", "issue a new secret for a device", endpoint=True)
     p.add_argument("--name", required=True)
     p.add_argument("--out", default=None)
@@ -341,6 +357,7 @@ def build_parser() -> argparse.ArgumentParser:
 COMMANDS: dict[str, Callable[[_Resources, argparse.Namespace], int]] = {
     "enroll": cmd_enroll,
     "revoke": cmd_revoke,
+    "forget": cmd_forget,
     "rotate-secret": cmd_rotate_secret,
     "list-devices": cmd_list_devices,
     "show-fingerprint": cmd_show_fingerprint,

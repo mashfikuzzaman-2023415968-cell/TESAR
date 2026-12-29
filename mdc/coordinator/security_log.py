@@ -44,6 +44,7 @@ SECURITY_EVENTS = frozenset(
         "device_enrolled",
         "device_revoked",
         "device_secret_rotated",
+        "device_forgotten",  # trust history erased (also lifts a quarantine)
         "device_revoked_session_closed",
         "certificate_rotated",
         "worker_quarantined",

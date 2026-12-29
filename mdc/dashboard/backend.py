@@ -167,6 +167,7 @@ class CoordinatorBackend:
         self._wrong_until: dict[str, float] = {}
         self._last_tiles: list[list[Any]] = []
         self._last_job_id: str | None = None
+        self._last_trust = -1
         self._images: list[dict[str, Any]] | None = None
         self._input_png: tuple[str, bytes] | None = None
         coord.events.subscribe(self._on_event)
@@ -384,6 +385,7 @@ class CoordinatorBackend:
             "workers": self._workers(),
             "metrics": self._metrics(job),
             "events": self.coord.events.recent(STATE_EVENTS),
+            "trust": self.coord.trust.view(),
         }
 
     def state_update(self) -> dict[str, Any]:
@@ -405,6 +407,9 @@ class CoordinatorBackend:
             update["tiles_changed"] = [
                 [i, *tile] for i, tile in enumerate(tiles) if tile != self._last_tiles[i]
             ]
+        if self.coord.trust.revision != self._last_trust:  # after a job or a strike
+            update["trust"] = self.coord.trust.view()
+            self._last_trust = self.coord.trust.revision
         self._last_tiles, self._last_job_id = tiles, job_id
         return update
 

@@ -821,6 +821,28 @@ code,
   color: var(--bad);
 }
 
+.spark {
+  width: 124px;
+  height: 32px;
+  display: block;
+  color: var(--accent);
+}
+
+.spark-bad {
+  color: var(--bad);
+}
+
+.spark polyline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.spark circle {
+  fill: currentColor;
+}
+
 .table-wrap {
   overflow-x: auto;
 }
