@@ -41,7 +41,7 @@ discovery, and an HTTP and WebSocket server for the live dashboard.
 - [What the consoles show](#what-the-consoles-show)
 - [Tested on a real phone](#tested-on-a-real-phone)
 - [Results](#results)
-- [Architecture](#architecture) · [Repository map](#repository-map)
+- [System architecture](#system-architecture) · [Repository map](#repository-map)
 - [Tests, gate and experiments](#tests-gate-and-experiments)
 - [Documentation](#documentation)
 - [Roadmap](#roadmap)
@@ -325,7 +325,7 @@ needs, and the default sampling rate does not stop two cheaters. All results and
 reading: [docs/results/README.md](docs/results/README.md); the design of the experiments:
 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md).
 
-## Architecture
+## System architecture
 
 ![System architecture: phones and laptops talk to the coordinator over TLS; inside it, the scheduler assigns ready tiles, the dispatcher sends them, the verifier recomputes samples and the assembler checks the final image](docs/images/architecture.png)
 

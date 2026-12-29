@@ -52,13 +52,7 @@ perfect; the residual risks are listed at the end.
 
 ### Data flow of trust
 
-```
-  operator ── mdc.cli enroll ──► devices.json (0600: worker_id, secret)
-      │                               │
-      └── join code (QR / USB) ──► phone: host, port, worker_id, secret, cert fingerprint
-                                      │
-  phone ── TLS ──► coordinator: cert pinned (fingerprint) ─► CHALLENGE / HELLO(auth) / WELCOME(proof)
-```
+![Trust: enrolling writes the secret to devices.json and creates a join code; the phone uses the code to check the coordinator's certificate, then both prove that they know the secret](images/trust_flow.png)
 
 ### Transport (S.3)
 
