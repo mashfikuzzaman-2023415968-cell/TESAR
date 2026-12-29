@@ -4,23 +4,18 @@ How the system is put together. The wire protocol is in `docs/PROTOCOL.md`, secu
 
 ## Processes
 
-```
-                        ┌──────────────────────── coordinator (laptop) ────────────────────────┐
-  UDP beacon  ◄──────── │ BeaconSender ── 255.255.255.255, subnet /24 broadcast, 239.255.77.77 │
-                        │                                                                       │
-  worker ── TLS/TCP ──► │ Server ──► Connection (one per worker, own write lock)                │
-  (phone, laptop)       │   │  handshake: CHALLENGE / HELLO / WELCOME, limits, bans             │
-                        │   │  reader:  PONG ──► FailureDetector    TASK_RESULT ──► Dispatcher  │
-                        │   ▼                                                                   │
-                        │ Registry (WorkerRecord, state machine) ◄── FailureDetector (PINGs)    │
-                        │   ▲                                                                   │
-                        │ Scheduler ── Policy.assign(ctx) ──► Dispatcher ── TASK_ASSIGN ──►     │
-                        │   ▲                                   │                               │
-                        │ Job (DAG of tiles, rows, final) ◄─────┘   Assembler ── output.png     │
-                        │                                                                       │
-  local worker ◄─────── │ LocalWorker: `python -m mdc.worker --local` over loopback (trusted)   │
-                        └───────────────────────────────────────────────────────────────────────┘
-```
+![System architecture: phones and laptops talk to the coordinator over TLS; inside it, the scheduler assigns ready tiles, the dispatcher sends them, the verifier recomputes samples and the assembler checks the final image](images/architecture.png)
+
+To change the picture, open [`images/architecture.excalidraw`](images/architecture.excalidraw) on
+excalidraw.com and export it again as PNG. What it leaves out:
+
+- **Beacons** go to 255.255.255.255, the subnet's /24 broadcast address and multicast 239.255.77.77.
+- **The server** keeps one connection per worker, each with its own write lock. The handshake is
+  `CHALLENGE`, `HELLO`, `WELCOME`. The reader passes `PONG` to the failure detector and `TASK_RESULT` to
+  the dispatcher.
+- **The registry** holds one `WorkerRecord` with a state per device; the detector updates it and the
+  scheduler reads it.
+- **Results feed the estimates:** every finished or failed attempt updates network, reputation and energy.
 
 Everything runs on one asyncio event loop. Blocking work (job building, the reference image,
 stage-3 assembly, PNG encoding, the benchmark) runs in threads, so the loop only does networking

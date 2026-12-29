@@ -313,19 +313,9 @@ reading: [docs/results/README.md](docs/results/README.md); the design of the exp
 
 ## Architecture
 
-```
-                 ┌───────────────── coordinator (laptop) ─────────────────┐
- UDP beacon ◄────│ Beacon                                                 │
-                 │ Server ─ one connection per worker ─► Failure detector  │
- workers ─TLS──► │   │                                                    │
- (phones,        │   ▼                                                    │
-  laptops)       │ Scheduler ─ policy ─► Dispatcher ─► Verifier            │
-                 │   │  network, reputation and energy estimates          │
-                 │   ▼                                                    │
- browser ─HTTP─► │ Dashboard        Assembler ─► output.png, report.json  │
-                 │ trusted local worker (own process, over loopback)      │
-                 └────────────────────────────────────────────────────────┘
-```
+![System architecture: phones and laptops talk to the coordinator over TLS; inside it, the scheduler assigns ready tiles, the dispatcher sends them, the verifier recomputes samples and the assembler checks the final image](docs/images/architecture.png)
+
+The trusted local worker is a separate process that connects over loopback like any other worker.
 
 Details, state machines and one task's full journey: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
