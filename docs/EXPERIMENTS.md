@@ -144,6 +144,28 @@ in the results. There is no figure, only `summary.csv`.
 - **Hypothesis:** fewer copies are faster when little is lost and slower when much is lost.
 - **Runtime:** 340 runs, about 27 min on a 16-thread laptop.
 
+### E9: Does it help to know the devices? (`experiments/known_devices.py`)
+
+In all other experiments every job starts a new coordinator, so every device is unknown. Here one
+coordinator runs many jobs with the same workers. After two warm-up jobs, five variants take turns:
+`known` (TESAR with all it has learned), `restarted` (as after a restart with the trust history: the
+reputations are kept, the first results are checked again), `forgotten` (reputations wiped), `round_robin`
+and `fastest`. Three sessions of three rounds on `hetero5` and `hetero_faulty6`, with the job of E1. Differences
+are taken within a round.
+
+- **Hypothesis:** `known` and `restarted` send fewer copies than `forgotten` and finish earlier.
+  `round_robin` stays ahead on reliable devices.
+- **Runtime:** 102 jobs, about 8 min on a 16-thread laptop.
+
+`--restarts 30` asks a second question. A known device is checked less often, so does the history help
+cheaters? 30 sequences of four real coordinator runs with two cheaters, with `trust.json` kept or
+deleted between them (240 jobs, about 2 min).
+
+- **Hypothesis:** none was fixed before; it could go either way.
+
+One worker of `hetero_faulty6` crashes for good during the warm-up, so the compared jobs run with five
+remote devices, two of them unreliable.
+
 ### The paper's formula against ours (`experiments/paper_formula.py`)
 
 After E7, `python experiments/paper_formula.py runs/e7_milp_small` lets both formulas plan the same
@@ -169,5 +191,5 @@ There is no E6 in the specification.
   shown to differ", not "equal". Many points are compared and no correction is applied.
 - **Seeds do not fix everything.** They fix fault decisions per worker, but timing decides which
   worker gets which tile, so a run cannot be repeated exactly.
-- **Short jobs.** Runs last seconds to tens of seconds. Reputation starts from nothing each time, so
-  results describe a new group of devices, not one with a long history.
+- **Short jobs.** Runs last seconds to tens of seconds. Except in E9, reputation starts from nothing
+  each time, so results describe a new group of devices, not one with a long history.

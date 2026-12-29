@@ -17,6 +17,7 @@ are 95 % confidence intervals over 5 runs (10 in E5). Each directory holds the f
   than `fastest`.
 - **The default verification rate does not protect against two cheaters in six workers.** Only 1 of
   10 jobs had a correct output. Checking every result gave 10 of 10.
+- **TESAR is much faster with devices it knows** (E9, added later): about a third on the unreliable cluster.
 - **Adaptive chunking worked as intended:** 4.5 times fewer messages, and half the job time at 80 ms
   of delay.
 
@@ -175,6 +176,45 @@ At equal speed both formulas chose equally reliable plans. Table, method and lim
 [`../TESAR_ALIGNMENT.md`](../TESAR_ALIGNMENT.md), section "The two formulas compared"; all values:
 [`paper_formula/summary.csv`](paper_formula/summary.csv).
 
+## E9: known devices
+
+29 December 2026, a laptop with 16 threads, 102 jobs, all correct. Means over 9 jobs; the last column is
+the difference within the same round. How it was measured: [`../EXPERIMENTS.md`](../EXPERIMENTS.md).
+
+| Cluster | Variant | Makespan (s) | Copies | `restarted` minus this (s) |
+|---|---|---|---|---|
+| Unreliable | `known` | 3.81 [3.21, 4.40] | 11 | 0.04 [−0.98, 1.06] |
+| | **`restarted`** | 3.85 [3.25, 4.44] | 13 | |
+| | `forgotten` | 5.75 [4.38, 7.12] | 31 | **−1.90 [−3.27, −0.54]** |
+| | `round_robin` | 4.23 [3.47, 4.98] | 0 | −0.38 [−0.73, −0.03] |
+| | `fastest` | 4.33 [3.62, 5.03] | 0 | −0.48 [−0.89, −0.07] |
+| Reliable | `known` | 2.76 [2.57, 2.95] | 1 | 0.70 [0.47, 0.94] |
+| | **`restarted`** | 3.46 [3.30, 3.62] | 1 | |
+| | `forgotten` | 4.38 [4.17, 4.58] | 31 | **−0.92 [−1.21, −0.62]** |
+| | `round_robin` | 1.72 [1.68, 1.77] | 0 | 1.74 [1.58, 1.90] |
+| | `fastest` | 2.77 [2.62, 2.91] | 0 | 0.69 [0.47, 0.92] |
+
+- **Remembering devices makes TESAR about a third faster on the unreliable cluster and a fifth on the
+  reliable one.** The gain is the copies it no longer sends. This is what the trust history does.
+- **On the unreliable cluster TESAR was then also ahead of the simpler policies,** by about 0.4 s. That is
+  a small margin: both intervals end close to zero. An earlier run of the same experiment without `restarted`
+  gave 3.95 s for `known`, 4.79 s for `round_robin` and 5.08 s for `fastest`.
+- **On reliable devices `round_robin` stays clearly faster.** There is nothing to be careful about.
+- The new checks after a restart cost 0.7 s on the reliable cluster. That is the price for not trusting an old
+  record blindly.
+
+**Do cheaters profit?** 30 sequences of four coordinator runs, two cheaters among six devices, default checks:
+
+| `trust.json` | Correct jobs after a restart | Checks per job | Copies per job |
+|---|---|---|---|
+| kept | 59 of 90 (66 %) [55, 75] | 27 | 3 |
+| deleted | 45 of 90 (50 %) [40, 60] | 55 | 71 |
+
+- **No, they lose.** Strikes add up over restarts, so a cheater is out for good after the second one. An earlier
+  trial gave 64 and 43 of 90. No honest device was quarantined. Runs of one sequence are not
+  independent, so the true intervals are wider.
+- **One job in three was still wrong.** The history does not replace `verification.base_prob`.
+
 ## Limits of this run
 
 - **The laptop got slower during the session.** The same local job took 16.3 s in E1 and 22.6 s in E2,
@@ -183,7 +223,7 @@ At equal speed both formulas chose equally reliable plans. Table, method and lim
   every repetition visits all points, and speed-ups use the local run of the same repetition.
 - Five runs per point leave wide intervals: "not shown" above does not mean "no effect".
 - Every job starts with unknown devices at reputation 0.5, below the 0.9 target, so TESAR replicates
-  a lot at first. Longer jobs or known devices could look better for it. That was not tested.
+  a lot at first. Known devices were tested later, in E9.
 - All limits listed in `../EXPERIMENTS.md` apply. Real phones come in Phase 14.
 
 ## Questions for the team
@@ -193,4 +233,4 @@ No default was changed because of these results. They suggested looking at:
 1. `verification.base_prob`: 0.05 is cheap but weak if several workers may be malicious.
 2. Replication while devices are still unknown: a lower `reliability_target` or a better starting
    reputation might keep the protection at less cost. **Answered by E8:** a lower target does not; the
-   default stays. A better starting reputation is still untested.
+   default stays. **And by E9:** remembering devices does; hence the trust history.
