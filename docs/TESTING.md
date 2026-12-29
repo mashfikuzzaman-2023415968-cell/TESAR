@@ -457,7 +457,7 @@ No test needs a phone or this machine's real interfaces: addresses and the OS ar
 come from the OS (port 0) or are occupied on purpose, and beacons go to a loopback listener.
 46 new test functions (55 cases).
 
-- `tests/test_deployment.py` (20 functions, 26 cases): the exact entry list (spec contents plus
+- `tests/test_deployment.py` (21 functions, 27 cases): the exact entry list (spec contents plus
   `mdc/cli.py`), no `mdc/coordinator/`, `mdc/dashboard/` or `config.py`, fixed timestamps,
   system and modes, two builds byte-identical, a copy with other modification times builds the
   same bytes, the `.sha256` file in `sha256sum` format; the secret scan accepts the real tree and

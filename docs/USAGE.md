@@ -43,6 +43,13 @@ python -m mdc.worker --join-file w2.join --coordinator 192.168.0.10:50010
 python -m mdc.worker --join-file w1.join --diag                     # diagnostics, never secrets
 ```
 
+Multiply two matrices instead of filtering an image (`job.matrix_size`: a multiple of 128 up to 2048). The
+numbers come from `experiment.seed`; the product is saved as `product.npy`:
+
+```bash
+python -m mdc.coordinator --headless --run-job --wait-workers 2 --set job.type=matrix --set job.matrix_size=1024
+```
+
 ## Local cluster and failure injection
 
 Emulated devices on one laptop:
@@ -96,8 +103,8 @@ The coordinator also serves a browser dashboard at
 `dashboard.enabled: false`). Sign in with the admin token; the banner prints only the file it is
 in (`<state_dir>/admin_token`, readable only by you), never the token. The dashboard shows a live
 tile map coloured by device, the devices with their state, reputation, battery and energy, the
-event stream, and the result with downloads; jobs start from **New job** (policy, α, image, blur
-iterations, verification, adaptive chunks). Light and dark mode follow the system or the toggle.
+event stream, and the result with downloads; jobs start from **New job** (policy, α, image and blur
+iterations or matrix size, verification, adaptive chunks). Light and dark mode follow the system or the toggle.
 It is our own HTTP/1.1 and WebSocket code (no web framework, R1) with token login, sessions,
 CSRF and Origin/Host checks and a strict CSP (`docs/SECURITY_DESIGN.md`). Demo controls
 (crash, leave, make malicious, slow down, drop) appear only in lab mode:
@@ -141,6 +148,6 @@ python experiments/plots.py runs/e1_baselines                            # figur
 Flags: `--bind HOST`, `--port N`, `--advertise HOST`, `--net-log quiet|normal|verbose`,
 `--no-color`, `--log-level`, `--output-dir DIR`, `--exit-after-job`, `--wait-timeout-s S`,
 `--dashboard-port N`, `--headless`, `--diag`. Results
-go to `runs/latest/` (`output.png`, `reference.png`, `report.json`, `events.jsonl`,
+go to `runs/latest/` (`output.png` and `reference.png`, or `product.npy` for a matrix job, `report.json`, `events.jsonl`,
 `coordinator.log`, `coordinator-net.log`). Exit status: 0 correct output, 1 incorrect or failed
 job, 2 configuration error.

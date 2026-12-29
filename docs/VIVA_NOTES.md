@@ -6,7 +6,7 @@ and **both** prepare part 1. The gate checks that every file and function named 
 ## 1. For both: protocol, requirements, the idea
 
 **1. What does the system do, in two sentences?**
-A laptop cuts an image job into tiles and sends them to nearby phones and laptops, choosing each
+A laptop cuts a heavy job (an image filter or a matrix multiplication) into pieces and sends them to nearby phones and laptops, choosing each
 device by speed, reliability and energy. If a device fails or lies, the work is redone elsewhere and
 the output is still correct. → `mdc/coordinator/coordinator.py:Coordinator.run_job`
 

@@ -1161,6 +1161,8 @@ Run by Taeen; details in `docs/MANUAL_TEST_PLAN.md`.
   coordinator did not log every frame; fixed.
 - 2026-12-28, Samsung Galaxy A14 (Android 15) over home Wi-Fi: M2 step 1, M4, M5, M7, and M8 except
   step 4. M7 found two small layout faults in the dashboard; fixed.
+- 2026-12-29, the same phone over a guest Wi-Fi: phone menu and home-screen button, two jobs with correct
+  output. A second tap started a second worker; fixed.
 - Open: M1 (second laptop), M8 step 4 (walk out of range) and a second phone, M10 (demo rehearsal).
 
 ### Known issues
@@ -1173,6 +1175,9 @@ Run by Taeen; details in `docs/MANUAL_TEST_PLAN.md`.
 - **Follow-up on 2026-12-29.** The paper's formula and ours compared on saved jobs (equally good at equal
   speed), and experiment E8 on backup copies (340 runs). No default changed: `docs/results/README.md`,
   `DECISIONS.md`.
+- **Added on 2026-12-29.** A phone menu with a home-screen button (`scripts/termux_menu.sh`), and matrix
+  multiplication as a second kind of job (`mdc/tasks/matmul.py`, `tests/test_matmul.py`). Not yet tried on a
+  real phone: matrix jobs, and the button after its fix.
 
 ### Future work / research directions
 - **Better starting values for unknown devices,** so that TESAR does not replicate nearly everything

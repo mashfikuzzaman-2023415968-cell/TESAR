@@ -6,7 +6,7 @@ Surprises also go into `OBSERVATIONS.md`, one entry each. A failed step is fixed
 
 | | |
 |---|---|
-| Date and place | 2026-12-23 (emulated devices); 2026-12-28, at home (real phone) |
+| Date and place | 2026-12-23 (emulated devices); 2026-12-28, at home (real phone); 2026-12-29, university guest Wi-Fi (same phone) |
 | Testers | Taeen |
 | Commit (`git rev-parse --short HEAD`) | `ad61af0` on 2026-12-28 |
 | Laptop A (coordinator): model, OS | Dell G15 5530, Ubuntu 25.04, Python 3.12 |
@@ -22,6 +22,12 @@ M2, M3, M6 and M9 were run on 2026-12-23 on one laptop (Linux, Python 3.12) over
 devices. They say nothing about real phones or Wi-Fi. On 2026-12-28 one real phone was tested over home
 Wi-Fi: M2 step 1, M4, M5, M7, and M8 except step 4. Still open: M1 (second laptop), M8 step 4, M10, and a
 second phone for M8.
+
+On 2026-12-29 the same phone was enrolled by QR code from the new phone menu and connected with the
+home-screen button, over a university guest Wi-Fi. Two `tesar` jobs (`test_2048.png`, 64 blur iterations),
+both with correct output: 30.7 s with 152 of 272 tasks on the phone, then 36.6 s with 92. In the second
+job the phone lost 5 attempts: two workers with the same join code were running and kept replacing each
+other. The button now stops the earlier worker; this fix and matrix jobs still have to be tried on the phone.
 
 ## Set up first
 

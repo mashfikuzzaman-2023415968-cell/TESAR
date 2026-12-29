@@ -18,8 +18,8 @@
 
 </div>
 
-A laptop (the *coordinator*) splits a heavy image job into tiles and sends them to nearby devices
-(*workers*: Android phones through Termux, other laptops). Workers may crash, freeze, leave the
+A laptop (the *coordinator*) splits a heavy job, an image filter or a matrix multiplication, into small
+pieces and sends them to nearby devices (*workers*: Android phones through Termux, other laptops). Workers may crash, freeze, leave the
 Wi-Fi, run low on battery or even return wrong results. The coordinator notices, gives the work to
 someone else and still assembles the output, then checks it byte for byte against a local
 reference.
@@ -62,7 +62,7 @@ extra compute sounds easy until four kinds of mess show up:
 ## How it works
 
 1. **Split.** The image becomes a task graph: tiles, then per-row statistics, then the final
-   assembly.
+   assembly. A matrix product becomes blocks, then the final assembly.
 2. **Estimate.** For every device the coordinator keeps a reputation learned from what the device
    really does, a failure rate λ, network estimates and an energy model. Together they predict, for
    each device and chunk of tiles, the finish time `T` and the chance of success
@@ -109,7 +109,7 @@ Terminal 1 shows the devices joining, tiles going out and results coming back, a
 
 This first job is tiny, so sending it away does not pay off yet (a speedup below 1). For one that
 does, open the dashboard: its address and the file with the login token are in the banner. Choose
-**New job** and set blur iterations to 64. Ctrl+C stops each terminal.
+**New job** and set blur iterations to 64, or choose *Matrix multiplication*. Ctrl+C stops each terminal.
 
 ## Features
 
@@ -166,6 +166,11 @@ output is still correct.
 try it: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md#extra-is-it-really-encrypted-wireshark).
 
 ![Wireshark during a job: TCP handshake, TLS 1.3, then only Application Data](docs/images/wireshark_tls.png)
+
+**Matrix multiplication.** The same scheduling for a job without a picture: 2048 × 2048, in 256 blocks,
+shared by the laptop and three emulated devices.
+
+![A matrix job: each square is one block of the product, coloured by the device that computed it](docs/images/dashboard_matrix.png)
 
 **Light and dark.** The dashboard follows the system theme or its own switch.
 
@@ -256,6 +261,7 @@ Wi-Fi. **38 of the plan's 47 steps have passed, none is failing, and 9 are still
 | Connected the phone together with five emulated devices | Six remote devices active at once, output correct |
 | Ran jobs on battery, with the screen on and off | 18.5 J and 8.9 J per job: the screen costs more than the work |
 | Revoked the phone while it was connected | Cut off in 1.9 s and refused when it came back |
+| 29 December, a guest Wi-Fi at the university: enrolled by QR code from the phone menu, connected with the home-screen button | 152 of the 272 tasks of one job on the phone, output correct |
 
 With the real phone, `tesar` was the fastest of three policies. Same job, three runs each, in mixed
 order:
@@ -288,7 +294,8 @@ Three runs on unsteady home Wi-Fi are a first indication, not proof.
 | M1 Two laptops | 0 of 6 | Needs a second laptop |
 | M10 Demo rehearsal | 0 of 2 | Before the demo |
 
-The session also found two small layout faults in the dashboard, now fixed. What surprised us is in
+The sessions also found two small layout faults in the dashboard, and that a second tap on the button
+started a second worker; all are fixed. Matrix jobs have not run on a real phone yet. What surprised us is in
 [OBSERVATIONS.md](OBSERVATIONS.md).
 
 ## Results
@@ -331,7 +338,7 @@ Details, state machines and one task's full journey: [docs/ARCHITECTURE.md](docs
 | Path | Content |
 |---|---|
 | `mdc/common/` | Protocol, TLS, authentication, validation, configuration, console log |
-| `mdc/tasks/` | Image kernels and tiling |
+| `mdc/tasks/` | Image kernels, matrix multiplication, tiling |
 | `mdc/worker/` | The worker; needs only Python and numpy |
 | `mdc/coordinator/` | Server, scheduler, policies, failure detection, verification, estimates |
 | `mdc/dashboard/` | HTTP and WebSocket server, web page |
@@ -369,7 +376,7 @@ python experiments/paper_formula.py runs/e7_milp_small                    # the 
 
 ## Roadmap
 
-- The open manual tests: two laptops, a second phone, and walking out of range
+- The open manual tests: two laptops, a second phone, walking out of range, and a matrix job on a phone
   ([docs/MANUAL_TEST_PLAN.md](docs/MANUAL_TEST_PLAN.md))
 - Energy constants calibrated from longer battery measurements
 - Better starting reputations, so that unknown devices need fewer backup copies in the first job;

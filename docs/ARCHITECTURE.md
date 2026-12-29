@@ -40,7 +40,7 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
 | `dispatcher.py` | Attempts: send, result checks (ownership, late rules, integrity, schema, staleness), accept, requeue, cancel, timeouts, error backoff |
 | `verifier.py` | Result verification (Phase 10): probation and random spot checks, dispatch to the trusted local worker (or the best non-claimant), judging by hash, trusted tiebreak, collusion rule, strikes, quarantine, retroactive repair and taint propagation; the job waits for outstanding checks |
 | `reputation.py` | Beta reputation per `worker_id` (decay, per-kind failure weights), failure rate λ = −ln(1−p)/T, task reliability R = rep·e^(−λ·t), battery eligibility |
-| `job.py`, `job_builder.py` | Task DAG and its construction (Phase 2) |
+| `job.py`, `job_builder.py` | Task DAG and its construction (Phase 2); image, synthetic and matrix jobs |
 | `assembler.py` | Reference in a background thread (cached in `runs/.cache/`), stage 3, comparison |
 | `metrics.py` | `report.json` |
 | `local_worker.py` | Ephemeral credential, supervised subprocess, restart with backoff |
@@ -73,7 +73,7 @@ state only through the `Backend` protocol, so the HTTP layer is tested against a
 | `__init__.py` | `Dashboard`: wires the parts, refuses a non-loopback bind without TLS, emits `dashboard_started` |
 | `static/` | Vanilla HTML/CSS/JS UI (light and dark), no external URLs, no inline script or style |
 
-A dashboard job changes six settings of the live config in place and rebuilds the policy
+A dashboard job changes a few settings (`DASHBOARD_JOB_KEYS`) of the live config in place and rebuilds the policy
 (`Coordinator.start_dashboard_job`); `job_status` and `display_job` keep the last job visible
 after it ends.
 
@@ -83,6 +83,7 @@ after it ends.
 |---|---|
 | `scripts/package_worker.py` (`.sh` wrapper) | Deterministic `dist/mdc-worker.zip`: worker code only (`mdc/common` without `config.py`, `mdc/tasks`, `mdc/worker`, `mdc/cli.py`), sorted entries, fixed timestamps and modes; refuses credential files, join codes and private keys; writes the `.sha256` and prints the phone commands |
 | `scripts/termux_setup.sh` | Runs on the phone: Python, numpy, Termux:API, wake lock |
+| `scripts/termux_menu.sh` | Runs on the phone: menu and home-screen button around the same worker command |
 | `mdc/calibrate.py` | `cli calibrate-energy`: per device class NNLS fit of measured energy on `compute_s`/`transfer_s`; prints suggestions only |
 | `mdc/worker/__main__.py` `run_diag` | Worker `--diag`: platform, battery, benchmark, beacon (pinned, or any without a join file), TLS pin check or plain TCP connect |
 
