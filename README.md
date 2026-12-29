@@ -45,7 +45,7 @@ discovery, and an HTTP and WebSocket server for the live dashboard.
 - [Tests, gate and experiments](#tests-gate-and-experiments)
 - [Documentation](#documentation)
 - [Roadmap](#roadmap)
-- [Research basis](#research-basis) · [Team](#team) · [Licence](#licence)
+- [Research basis](#research-basis) · [Team](#team) · [Contributing](#contributing) · [Licence](#licence)
 
 ## Why
 
@@ -158,8 +158,8 @@ output is still correct.
 
 ![A device quarantined for wrong results; the output is still correct](docs/images/dashboard_quarantine.png)
 
-**Seen from outside.** Wireshark shows the TCP and TLS 1.3 handshakes and then only encrypted data; how to
-show it: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md#extra-is-it-really-encrypted-wireshark).
+**Seen from outside.** Wireshark shows the TCP and TLS 1.3 handshakes and then only encrypted data. How to
+try it: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md#extra-is-it-really-encrypted-wireshark).
 
 ![Wireshark during a job: TCP handshake, TLS 1.3, then only Application Data](docs/images/wireshark_tls.png)
 
@@ -402,6 +402,11 @@ equal speed, not better. How they relate to the paper, and what is still open, i
 |---|---|---|
 | Taeen | 0–7 | Tooling, protocol and security, compute kernels, worker, coordinator, failure recovery, network estimates, reputation |
 | Sara | 8–14 | Energy model, TESAR policies and offline optimum, verification, dashboard, phone deployment, experiments, final documentation |
+
+## Contributing
+
+How to set up, test and propose a change: [CONTRIBUTING.md](CONTRIBUTING.md). Security problems:
+[SECURITY.md](SECURITY.md).
 
 ## Licence
 
