@@ -163,8 +163,20 @@ deleted between them (240 jobs, about 2 min).
 
 - **Hypothesis:** none was fixed before; it could go either way.
 
+After the recheck at the first strike was added, this part was repeated with `--restarts 60` before and after the
+change, and E5 with `--repetitions 20`.
+
 One worker of `hetero_faulty6` crashes for good during the warm-up, so the compared jobs run with five
 remote devices, two of them unreliable.
+
+### E10: What does certainty cost? (`e10_check_all_cheaters`, `e10_check_all_honest`)
+
+The job of E1 with default checks, with `verification.check_all`, and on the laptop alone, once with two
+cheaters and once with reliable devices only. There is no figure, only the summaries.
+
+- **Hypothesis:** every output is correct and nothing stays unchecked; the job is not faster than the laptop
+  alone, because the laptop repeats all the work.
+- **Runtime:** 60 runs, about 8 min on a 16-thread laptop.
 
 ### The paper's formula against ours (`experiments/paper_formula.py`)
 

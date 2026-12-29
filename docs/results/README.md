@@ -18,6 +18,8 @@ are 95 % confidence intervals over 5 runs (10 in E5). Each directory holds the f
 - **The default verification rate does not protect against two cheaters in six workers.** Only 1 of
   10 jobs had a correct output. Checking every result gave 10 of 10.
 - **TESAR is much faster with devices it knows** (E9, added later): about a third on the unreliable cluster.
+- **Checking everything from a device after its first lie** (added later): jobs after a restart with two
+  cheaters went from 58 % to 78 % correct, for the same number of checks. See "One lie, recheck everything".
 - **Adaptive chunking worked as intended:** 4.5 times fewer messages, and half the job time at 80 ms
   of delay.
 
@@ -111,6 +113,7 @@ indications.
   cheaters that were never caught.
 - With 10 of 10 correct, the interval still reaches down to 72 %.
 - **Hypothesis:** right for correctness and overhead, wrong for detection speed.
+- These numbers are from before the recheck after a first lie; the comparison is further down.
 
 ## E7: greedy against the optimum
 
@@ -169,6 +172,8 @@ with 20 % drops, and (3) not clearly fewer outputs are correct with two cheaters
   gain disappeared. No harm was found, but **condition 1 fails, so the default stays at 2.**
 - The default itself took 7.8 s in step 1 and 6.1 s in step 2: ten runs are not many here.
 - All 280 outputs without cheaters were correct at every setting.
+- The runs with cheaters were repeated after the recheck was added: the default gave 7 and 5 correct jobs of 10
+  in the two steps, one copy 3 of 10. The decision stays the same.
 
 ## The paper's formula against ours
 
@@ -213,7 +218,55 @@ the difference within the same round. How it was measured: [`../EXPERIMENTS.md`]
 - **No, they lose.** Strikes add up over restarts, so a cheater is out for good after the second one. An earlier
   trial gave 64 and 43 of 90. No honest device was quarantined. Runs of one sequence are not
   independent, so the true intervals are wider.
-- **One job in three was still wrong.** The history does not replace `verification.base_prob`.
+- **One job in three was still wrong.** That is why the recheck below was added.
+
+## One lie, recheck everything
+
+29 December 2026, same laptop. Until then a device caught lying once kept its other unchecked results in the job;
+only a second strike threw them away. Now the laptop checks all of them at the first strike, and everything the
+device sends later. The same runs with the same seeds, before and after the change:
+
+| Jobs after a restart, two cheaters (60 sequences) | Correct before | Correct after | Checks per job |
+|---|---|---|---|
+| `trust.json` kept | 105 of 180 (58 %) [51, 65] | **141 of 180 (78 %)** [72, 84] | 27 → 27 |
+| `trust.json` deleted | 95 of 180 (53 %) [46, 60] | 124 of 180 (69 %) [62, 75] | 55 → 61 |
+
+| E5 with 20 runs per point | 0 | 0.05 (default) | 0.2 | 0.5 | 1 |
+|---|---|---|---|---|---|
+| Correct before | 1 | 1 | 9 | 13 | 20 |
+| Correct after | 1 | 3 | 13 | **20** | 20 |
+| Mean job time (s) | 0.20 → 0.21 | 0.21 → 0.23 | 0.27 → 0.28 | 0.35 → 0.37 | 0.46 → 0.47 |
+
+- **The recheck and the trust history help each other.** A strike is remembered, so after a restart everything
+  from that device is checked from its first result on.
+- **The very first meeting stays hard.** At the default rate only 3 of 20 E5 jobs were correct: many lies are never
+  noticed, and then there is nothing to react to. Checking half of the results was enough here, 20 of 20
+  (the interval reaches down to 84 %).
+- No honest device was quarantined in any of the 960 jobs of the first table.
+- An earlier trial, before the last corrections to the code, gave 149 and 114 of 180. So the gain over the old
+  behaviour is clear, but how much the history itself adds is not (9 or 19 points); it does halve the checks.
+- The change also corrected two faults: an honest device that returned a copy of only part of a chunk got a
+  strike, and such a copy marked the whole chunk as confirmed.
+- The E5 rows and E10 were measured just before the last corrections, which concern rare overlaps of two checks.
+- Values: [`e5_recheck/`](e5_recheck), [`e9_known_devices/`](e9_known_devices).
+
+## E10: what does certainty cost?
+
+`verification.check_all`: the job ends only when the laptop has confirmed every result. 60 runs on 29 December 2026,
+the job of E1, 10 runs per value, all outputs correct:
+
+| Cluster | Laptop alone | Default checks | Every result checked | Unchecked results (default / all) |
+|---|---|---|---|---|
+| Reliable | 6.53 s | **4.54 s** | 6.64 s | 152 / 0 |
+| Two cheaters | 6.45 s | **5.52 s** | 7.45 s | 137 / 0 |
+
+- **Full certainty takes as long as working alone**, or a second longer with cheaters [0.8, 1.2], because the
+  laptop repeats all the work. It is a mode for being sure, not for being fast. The gain in speed exists
+  only as long as something is taken on trust, and the trust history is there to decide where.
+- In 20 of 20 runs nothing was left unchecked.
+- Also tried: letting proven devices confirm each other. It was not clearly faster (reliable cluster 7.35 s
+  against 7.80 s, with cheaters 8.62 s against 8.14 s, 10 runs each) and a weaker promise, so it was dropped.
+- Values: [`e10_check_all/`](e10_check_all).
 
 ## Limits of this run
 
@@ -230,7 +283,8 @@ the difference within the same round. How it was measured: [`../EXPERIMENTS.md`]
 
 No default was changed because of these results. They suggested looking at:
 
-1. `verification.base_prob`: 0.05 is cheap but weak if several workers may be malicious.
+1. `verification.base_prob`: 0.05 is cheap but weak if several workers may be malicious; 0.5 did well after the
+   recheck was added.
 2. Replication while devices are still unknown: a lower `reliability_target` or a better starting
    reputation might keep the protection at less cost. **Answered by E8:** a lower target does not; the
    default stays. **And by E9:** remembering devices does; hence the trust history.

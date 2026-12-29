@@ -91,7 +91,9 @@ def test_shipped_experiments_are_valid(path: Path) -> None:
 
 
 def test_all_required_experiments_ship() -> None:
-    assert {p.stem.split("_")[0] for p in CONFIGS} == {"e1", "e2", "e3", "e4", "e5", "e7", "e8"}
+    assert {p.stem.split("_")[0] for p in CONFIGS} == {
+        *("e1", "e2", "e3", "e4", "e5", "e7", "e8", "e10")
+    }
 
 
 @pytest.mark.parametrize(
@@ -367,7 +369,7 @@ def _fill(plan: Any, fail_first: bool = False) -> None:
 
 @pytest.mark.parametrize("kind", sorted(FIGURES))
 def test_figures_of_each_experiment(tmp_path: Path, kind: str) -> None:
-    (config,) = [p for p in CONFIGS if p.stem.startswith(kind)]
+    (config,) = [p for p in CONFIGS if p.stem.startswith(f"{kind}_")]
     exp = RM.load_experiment(config)
     points = RM.build_points(exp)
     profile = RM.local_cluster.load_profile(exp.cluster_profile)
