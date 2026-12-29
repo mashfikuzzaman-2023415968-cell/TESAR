@@ -5,8 +5,9 @@ Builds ``dist/mdc-worker.zip``: the code a phone needs to run a worker and nothi
 * Contents: ``mdc/__init__.py``, ``mdc/cli.py`` (for ``reference --check-hash`` and ``bench`` on
   the phone; it imports coordinator modules only inside other commands), the ``.py`` files of
   ``mdc/common``, ``mdc/tasks`` and ``mdc/worker`` except ``mdc/common/config.py`` (the
-  coordinator's YAML loader), ``requirements-worker.txt``, ``scripts/termux_setup.sh`` and a
-  generated ``WORKER_README.txt``. Never ``mdc/coordinator`` or ``mdc/dashboard``.
+  coordinator's YAML loader), ``requirements-worker.txt``, ``scripts/termux_setup.sh``,
+  ``scripts/termux_menu.sh`` and a generated ``WORKER_README.txt``. Never ``mdc/coordinator`` or
+  ``mdc/dashboard``.
 * Deterministic: entries sorted, every timestamp 1980-01-01 00:00:00, fixed modes (0644, 0755
   for ``.sh``), fixed compression, no comment. The same sources always give the same SHA-256,
   so the hash printed here is the one ``sha256sum -c`` checks on the phone.
@@ -45,6 +46,7 @@ SINGLE_FILES = (
     "mdc/__init__.py",
     "mdc/cli.py",
     "requirements-worker.txt",
+    "scripts/termux_menu.sh",
     "scripts/termux_setup.sh",
 )
 EXCLUDED = frozenset({"mdc/common/config.py"})
@@ -70,6 +72,8 @@ TESAR-Live worker (code only; contains no credentials)
 6. Start the worker:        python -m mdc.worker --join-file phone-a.join --device-class phone \\
                                 --battery termux
    If discovery fails add:  --coordinator LAPTOP_IP:50010
+   Or use the menu for steps 4 to 6:  sh scripts/termux_menu.sh
+   Home-screen button (Termux:Widget): sh scripts/termux_menu.sh install
 7. Same results as the laptop?  python -m mdc.cli reference --check-hash   (prints MATCH)
 
 Full guide: docs/DEPLOYMENT_TERMUX.md in the project repository.

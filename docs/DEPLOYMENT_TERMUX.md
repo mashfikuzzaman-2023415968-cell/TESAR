@@ -101,6 +101,31 @@ python -m mdc.worker --join-file phone-rafi.join --device-class phone --battery 
 `termux_setup.sh` runs `termux-wake-lock`; release it after the session with
 `termux-wake-unlock`. Stop the worker with Ctrl+C.
 
+### The easy way: a menu and a home-screen button
+
+Steps 3 and 4 also work from a menu. It runs the same worker with the same checks; the commands above
+keep working, and you can switch between the two at any time.
+
+```bash
+sh scripts/termux_setup.sh                           # once, as above
+sh scripts/termux_menu.sh install                    # once: creates the button
+sh scripts/termux_menu.sh                            # opens the menu
+```
+
+1. In the menu choose **2 Add this phone**, scan the QR code from the laptop, copy the text and press
+   Enter. The menu saves the join code readable only by Termux and then empties the clipboard. A single
+   `*.join` file that you copied into the worker folder by hand is found as well.
+2. For the button, install **Termux:Widget** from F-Droid (the same source as Termux). Long-press the
+   home screen → Widgets → Termux:Widget, and place it. If Android asks, allow Termux to appear on top.
+3. Tap **TESAR**: the phone connects at once, or shows the menu if it has not been added yet. To stop,
+   press CTRL, then C; the menu follows.
+
+If the laptop is not found by itself, enter its address once with **3**. **4** runs the diagnostics of
+section 5. The menu keeps the CPU awake only while the worker runs.
+
+*Tried on 2026-12-29 on a Samsung Galaxy A14 (Android 15) over a guest Wi-Fi: added by QR code, connected
+with the button, and computed 152 of 272 tasks of one job; output correct.*
+
 **Lost or stolen phone:** on the laptop run `python -m mdc.cli revoke --name phone-rafi`. It takes
 effect immediately: the active session is closed and the join code stops working.
 
