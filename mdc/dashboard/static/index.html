@@ -121,7 +121,7 @@
             <span id="result-text">Output correct</span>
           </div>
           <dl id="result-stats" class="result-stats"></dl>
-          <div class="thumbs">
+          <div id="thumbs" class="thumbs">
             <figure>
               <button type="button" id="thumb-input-btn" class="thumb-btn" aria-label="Enlarge the input image"><img id="thumb-input" alt="Input image" src="data:,"></button>
               <figcaption class="muted">Input</figcaption>
@@ -225,11 +225,27 @@
         <p id="f-alpha-sentence" class="helper">α = 0.50: balances speed and reliability.</p>
       </div>
       <div class="field">
+        <label for="f-type" class="field-label">Job</label>
+        <select id="f-type" class="input">
+          <option value="image">Image filter</option>
+          <option value="matrix">Matrix multiplication</option>
+        </select>
+      </div>
+      <div class="field" id="field-matrix" hidden>
+        <label for="f-matrix" class="field-label">Matrix size</label>
+        <select id="f-matrix" class="input">
+          <option value="512">512 × 512 (16 blocks)</option>
+          <option value="1024" selected>1024 × 1024 (64 blocks)</option>
+          <option value="2048">2048 × 2048 (256 blocks)</option>
+        </select>
+        <p class="helper">Each device makes the numbers itself and sends back only its block.</p>
+      </div>
+      <div class="field" id="field-image">
         <label for="f-image" class="field-label">Image</label>
         <select id="f-image" class="input"></select>
         <p class="helper">One of the test images on the coordinator laptop.</p>
       </div>
-      <div class="field">
+      <div class="field" id="field-blur">
         <label for="f-blur" class="field-label">Blur iterations</label>
         <input id="f-blur" type="number" min="1" max="64" step="1" value="8" class="input" aria-describedby="f-blur-help">
         <p id="f-blur-help" class="helper">Higher = more computation per tile.</p>

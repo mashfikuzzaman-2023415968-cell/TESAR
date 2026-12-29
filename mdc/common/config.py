@@ -41,10 +41,11 @@ from typing import Any
 import yaml
 
 from mdc.common.redact import redact
+from mdc.common.validation import MATRIX_BLOCK, MAX_MATRIX_SIZE
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 POLICIES = frozenset({"local", "round_robin", "fastest", "most_reliable", "tesar"})
-JOB_TYPES = frozenset({"image", "synthetic"})
+JOB_TYPES = frozenset({"image", "synthetic", "matrix"})
 COMPRESSIONS = frozenset({"zlib", "none"})
 BEACON_MODES = frozenset({"broadcast", "multicast"})
 LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
@@ -153,6 +154,7 @@ class JobConfig:
     edge_threshold: int = 64
     synthetic_tasks: int = 64
     synthetic_chain_len: int = 200000
+    matrix_size: int = 1024
     output_dir: str = "runs/latest"
 
 
@@ -523,6 +525,10 @@ def _check_ranges(cfg: Config) -> None:  # noqa: PLR0915 - a flat list of checks
     _check(
         1 <= j.synthetic_chain_len <= mtp.chain_len,
         "job.synthetic_chain_len must be in 1..security.max_task_params.chain_len",
+    )
+    _check(
+        MATRIX_BLOCK <= j.matrix_size <= MAX_MATRIX_SIZE and j.matrix_size % MATRIX_BLOCK == 0,
+        f"job.matrix_size must be a multiple of {MATRIX_BLOCK} up to {MAX_MATRIX_SIZE}",
     )
 
     w = cfg.workers

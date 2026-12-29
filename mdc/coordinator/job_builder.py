@@ -1,4 +1,4 @@
-"""Build image and synthetic jobs from the configuration (spec Phase 2).
+"""Build image, synthetic and matrix jobs from the configuration (spec Phase 2).
 
 Image job: load the image (Pillow, converted to 8-bit grayscale "L"), compute
 the halo, pad once with edge replication, create the base grid and the DAG:
@@ -22,9 +22,15 @@ from PIL import Image
 
 from mdc.common.config import Config
 from mdc.common.ids import new_id
-from mdc.common.validation import TaskLimits
+from mdc.common.validation import MATRIX_BLOCK, TaskLimits
 from mdc.coordinator.job import FINAL, RUNNABLE, Attempt, Job, TaskNode
-from mdc.tasks.base import execute, img_tile_work_units, row_stats_work_units, synthetic_work_units
+from mdc.tasks.base import (
+    execute,
+    img_tile_work_units,
+    matmul_work_units,
+    row_stats_work_units,
+    synthetic_work_units,
+)
 from mdc.tasks.image_pipeline import halo as pipeline_halo
 from mdc.tasks.tiling import TileGrid
 
@@ -184,10 +190,41 @@ def build_synthetic_job_from_config(cfg: Config, job_id: str | None = None) -> J
     )
 
 
+def build_matrix_job(n: int, seed: int, job_id: str | None = None) -> Job:
+    """One task per block of the ``n x n`` product; the grid lets the dashboard draw them."""
+    grid = TileGrid(n, n, MATRIX_BLOCK, 0)
+    tasks: dict[str, TaskNode] = {}
+    for row in range(grid.rows):
+        for col in range(grid.cols):
+            tid = f"s1_r{row:02d}_c{col:02d}"
+            tasks[tid] = TaskNode(
+                task_id=tid,
+                stage=1,
+                kind="matmul",
+                deps=[],
+                work_units=matmul_work_units(n),
+                input_bytes_est=0,
+                output_bytes_est=4 * MATRIX_BLOCK * MATRIX_BLOCK,
+                row=row,
+                col=col,
+                params={"seed": seed, "n": n, "row": row, "col": col},
+            )
+    tasks[FINAL] = TaskNode(task_id=FINAL, stage=3, kind="final", deps=list(tasks))
+    return Job(
+        job_id=job_id or new_id("job"),
+        job_type="matrix",
+        tasks=tasks,
+        params={"matrix_size": n, "seed": seed},
+        grid=grid,
+    )
+
+
 def build_job(cfg: Config, job_id: str | None = None) -> Job:
     """Build the job of type ``cfg.job.type``."""
     if cfg.job.type == "image":
         return build_image_job(cfg, job_id)
+    if cfg.job.type == "matrix":
+        return build_matrix_job(cfg.job.matrix_size, cfg.experiment.seed, job_id)
     return build_synthetic_job_from_config(cfg, job_id)
 
 

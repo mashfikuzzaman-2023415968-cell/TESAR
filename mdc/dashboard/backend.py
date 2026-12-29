@@ -215,6 +215,7 @@ class CoordinatorBackend:
                 "job_id": None,
                 "policy": c.cfg.scheduler.policy,
                 "alpha": c.cfg.scheduler.alpha,
+                "type": c.cfg.job.type,
                 "image": Path(c.cfg.job.image_path).name,
                 "elapsed_s": 0.0,
                 "tiles_total": 0,
@@ -234,6 +235,7 @@ class CoordinatorBackend:
             "job_id": job.job_id,
             "policy": job.policy or c.cfg.scheduler.policy,
             "alpha": job.policy_params.get("alpha", c.cfg.scheduler.alpha),
+            "type": job.job_type,
             "image": Path(c.cfg.job.image_path).name,
             "elapsed_s": round(elapsed, 2),
             "tiles_total": len(tiles),
@@ -417,17 +419,22 @@ class CoordinatorBackend:
         """Map the validated job form onto config keys and start the job."""
         from mdc.coordinator.coordinator import JobFailed  # noqa: PLC0415
 
-        path = resolve_image(self.images_dir, str(params["image"]))
-        if path is None:
-            raise ValueError("unknown image")
         overrides: dict[str, object] = {
             "scheduler.policy": params["policy"],
             "scheduler.alpha": float(params["alpha"]),
-            "job.image_path": str(path),
-            "job.blur_iterations": int(params["blur_iterations"]),
             "verification.enabled": bool(params["verification"]),
             "chunking.adaptive": bool(params["adaptive"]),
         }
+        if "matrix_size" in params:
+            overrides["job.type"] = "matrix"
+            overrides["job.matrix_size"] = int(params["matrix_size"])
+        else:
+            path = resolve_image(self.images_dir, str(params["image"]))
+            if path is None:
+                raise ValueError("unknown image")
+            overrides["job.type"] = "image"
+            overrides["job.image_path"] = str(path)
+            overrides["job.blur_iterations"] = int(params["blur_iterations"])
         try:
             self.coord.start_dashboard_job(overrides)
         except JobFailed as exc:

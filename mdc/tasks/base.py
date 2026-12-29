@@ -19,6 +19,7 @@ Cost model (``work_units``), roughly proportional to compute time:
 * ``img_tile``:  ``(core_h * core_w / 1e6) * iters * (2r + 1)``
 * ``row_stats``: ``pixels / 1e7``
 * ``synthetic``: ``chain_len / 1000``
+* ``matmul``: multiplications ``/ 2.5e6``
 
 Predicted compute time on device d: ``work_units * ms_per_unit[d][kind] / 1000``.
 """
@@ -33,9 +34,10 @@ import numpy as np
 import numpy.typing as npt
 
 from mdc.common import validation as V
-from mdc.common.validation import DEFAULT_TASK_LIMITS, TaskLimits, ValidationError
+from mdc.common.validation import DEFAULT_TASK_LIMITS, MATRIX_BLOCK, TaskLimits, ValidationError
 from mdc.tasks.image_pipeline import halo as pipeline_halo
 from mdc.tasks.image_pipeline import pipeline_valid
+from mdc.tasks.matmul import multiply_block
 from mdc.tasks.row_stats import row_stats
 from mdc.tasks.synthetic import hash_chain
 
@@ -99,10 +101,18 @@ def _exec_synthetic(
     return TaskOutput(json_result=V.validate_json_result("synthetic", {"digest": digest}))
 
 
+def _exec_matmul(
+    params: dict[str, Any], data: ArrayOrNone, limits: TaskLimits, deadline: float | None
+) -> TaskOutput:
+    p = _validated("matmul", params, data, limits)
+    return TaskOutput(array=multiply_block(p["seed"], p["n"], p["row"], p["col"], deadline))
+
+
 TASK_KINDS: dict[str, TaskKind] = {
     "img_tile": TaskKind("img_tile", _exec_img_tile, needs_input=True),
     "row_stats": TaskKind("row_stats", _exec_row_stats, needs_input=True),
     "synthetic": TaskKind("synthetic", _exec_synthetic, needs_input=False),
+    "matmul": TaskKind("matmul", _exec_matmul, needs_input=False),
 }
 
 
@@ -138,6 +148,11 @@ def row_stats_work_units(pixels: int) -> float:
 def synthetic_work_units(chain_len: int) -> float:
     """Work units of a hash-chain task."""
     return chain_len / 1000
+
+
+def matmul_work_units(n: int) -> float:
+    """Work units of one block of an ``n x n`` product."""
+    return MATRIX_BLOCK * MATRIX_BLOCK * n / 2.5e6
 
 
 def compute_seconds(work_units: float, ms_per_unit: float) -> float:

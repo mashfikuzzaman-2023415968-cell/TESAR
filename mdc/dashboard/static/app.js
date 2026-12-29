@@ -617,22 +617,29 @@
     ctx.closePath();
   }
 
+  function isMatrix() {
+    return !!S.job && S.job.type === "matrix";
+  }
+
   function drawTiles() {
     var hasGrid = !!(S.grid && S.tiles.length);
     $("tilemap-empty").hidden = hasGrid;
     $("tilemap-wrap").hidden = !hasGrid;
     if (!hasGrid) {
       $("tilemap-title").textContent = "Tile map";
-      $("tilemap-sub").textContent = "Each square is one tile of the image";
+      $("tilemap-sub").textContent = "Each square is one piece of the work";
       return;
     }
     if (geometry.cols !== S.grid.cols || geometry.rows !== S.grid.rows ||
         Math.abs((geometry.cssW || 0) - canvas.clientWidth) > geometry.cell) {
       resizeCanvas();
     }
-    $("tilemap-title").textContent = "Tile map · " + ((S.job && S.job.image) || "image");
-    $("tilemap-sub").textContent = S.grid.cols + " × " + S.grid.rows + " tiles of " +
-      S.grid.base_tile + " px (" + S.grid.width + " × " + S.grid.height + ")";
+    var matrix = isMatrix();
+    $("tilemap-title").textContent = matrix
+      ? "Matrix product" : "Tile map · " + ((S.job && S.job.image) || "image");
+    $("tilemap-sub").textContent = S.grid.cols + " × " + S.grid.rows +
+      (matrix ? " blocks of " + S.grid.base_tile + " × " + S.grid.base_tile + " numbers ("
+        : " tiles of " + S.grid.base_tile + " px (") + S.grid.width + " × " + S.grid.height + ")";
     var cell = geometry.cell;
     var pending = token("--surface-2");
     var warn = token("--warn");
@@ -873,7 +880,7 @@
     $("result-icon").setAttribute("href", ok ? "#icon-check" : "#icon-x");
     $("result-text").textContent = ok
       ? "Output correct"
-      : "Output incorrect — " + fmt(job.differing_pixels, number0) + " pixels differ";
+      : "Output incorrect — " + fmt(job.differing_pixels, number0) + (isMatrix() ? " numbers differ" : " pixels differ");
     var stats = [
       ["Makespan", fmt(job.makespan_s, number2) + " s"],
       ["Speed-up", job.speedup ? "×" + number2.format(job.speedup) : "—"],
@@ -887,8 +894,10 @@
       return div;
     });
     $("result-stats").replaceChildren.apply($("result-stats"), nodes);
+    $("thumbs").hidden = isMatrix();
+    $("download-output").hidden = isMatrix();
     var bust = "?job=" + encodeURIComponent(job.job_id || "");
-    if ($("thumb-output").dataset.job !== job.job_id) {
+    if (!isMatrix() && $("thumb-output").dataset.job !== job.job_id) {
       $("thumb-output").dataset.job = job.job_id;
       $("thumb-input").setAttribute("src", "/api/input.png" + bust);
       $("thumb-output").setAttribute("src", "/api/output.png" + bust);
@@ -1275,6 +1284,10 @@
     $("f-alpha-sentence").textContent = policy === "tesar"
       ? alphaSentence(alpha)
       : "α only applies to the tesar policy.";
+    var matrix = $("f-type").value === "matrix";
+    $("field-matrix").hidden = !matrix;
+    $("field-image").hidden = matrix;
+    $("field-blur").hidden = matrix;
   }
 
   function loadImages() {
@@ -1316,6 +1329,7 @@
       if (S.job.alpha !== null && S.job.alpha !== undefined) {
         $("f-alpha").value = S.job.alpha;
       }
+      $("f-type").value = isMatrix() ? "matrix" : "image";
     }
     syncForm();
     $("job-error").hidden = true;
@@ -1352,8 +1366,9 @@
 
   function submitJob(evt) {
     evt.preventDefault();
+    var matrix = $("f-type").value === "matrix";
     var blur = parseInt($("f-blur").value, 10);
-    if (!(blur >= 1 && blur <= 64)) {
+    if (!matrix && !(blur >= 1 && blur <= 64)) {
       showFormError(ERROR_TEXT.bad_blur_iterations);
       $("f-blur").focus();
       return;
@@ -1361,11 +1376,15 @@
     var body = {
       policy: $("f-policy").value,
       alpha: parseFloat($("f-alpha").value),
-      image: $("f-image").value,
-      blur_iterations: blur,
       verification: $("f-verify").checked,
       adaptive: $("f-adaptive").checked,
     };
+    if (matrix) {
+      body.matrix_size = parseInt($("f-matrix").value, 10);
+    } else {
+      body.image = $("f-image").value;
+      body.blur_iterations = blur;
+    }
     var submit = $("job-submit");
     submit.dataset.busy = "1";
     submit.disabled = true;
@@ -1397,6 +1416,7 @@
     $("drawer-close").addEventListener("click", closeDrawer);
     $("drawer-backdrop").addEventListener("click", closeDrawer);
     $("f-policy").addEventListener("change", syncForm);
+    $("f-type").addEventListener("change", syncForm);
     $("f-alpha").addEventListener("input", syncForm);
     $("job-form").addEventListener("submit", submitJob);
     // Esc closes the drawer wherever focus is (a click on its text moves focus to <body>).

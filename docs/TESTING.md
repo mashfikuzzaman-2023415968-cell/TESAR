@@ -62,6 +62,9 @@ Run one layer: `python -m pytest -m security`. Run everything except slow layers
   byte for byte for random images, radii, iteration counts and chunkings (≥ 200 Hypothesis
   examples), grid geometry, invalid chunks.
 - `tests/test_synthetic.py` — known digest, definition, determinism, parameter checks, deadline.
+- `tests/test_matmul.py` — matrix entries match their definition, blocks equal the independent
+  float64 product, bad parameters, deadline; whole jobs with an honest worker and with a liar,
+  who is caught with verification and gets through without it.
 - `tests/test_dag.py` — readiness, invalidation cascades, epochs reject stale attempts,
   `replace_result`, final assembly, image loading limits.
 - `tests/test_job_builder.py` — jobs from the configuration, task ids and dependencies, cost model,

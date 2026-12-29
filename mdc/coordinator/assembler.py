@@ -1,7 +1,8 @@
 """Output assembly and the correctness check (spec Phase 4 item 8, 11.1).
 
 At job start the **reference** result is computed in a background thread
-(whole-image pipeline for image jobs; all hash chains for synthetic jobs), so
+(whole-image pipeline for image jobs; all hash chains for synthetic jobs; the
+whole product by a second method for matrix jobs), so
 it is ready when the distributed job ends. Image references are cached in
 ``runs/.cache/`` keyed by a hash of the image pixels and the parameters, so
 repeated experiment runs do not recompute them.
@@ -26,9 +27,11 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
+from mdc.common.validation import MATRIX_BLOCK
 from mdc.coordinator.job import Job
 from mdc.coordinator.job_builder import load_image, save_image
 from mdc.tasks.image_pipeline import reference as image_reference
+from mdc.tasks.matmul import reference_product
 from mdc.tasks.synthetic import hash_chain, xor_digests
 
 log = logging.getLogger(__name__)
@@ -62,6 +65,8 @@ def compute_reference(job: Job, cache_dir: Path | None) -> Any:
             if t.kind == "synthetic"
         ]
         return {"digest": xor_digests(digests)}
+    if job.job_type == "matrix":
+        return reference_product(int(job.params["seed"]), int(job.params["matrix_size"]))
     image = original_image(job)
     r, iters = int(job.params["blur_radius"]), int(job.params["blur_iterations"])
     path = None
@@ -126,6 +131,19 @@ class Assembler:
                     output_correct=differing == 0,
                     differing_pixels=differing,
                     wrong_results_reached_final=wrong_tiles(job, reference),
+                )
+        elif job.job_type == "matrix":
+            output = summary["output"]
+            await loop.run_in_executor(None, np.save, self.output_dir / "product.npy", output)
+            if reference is not None:
+                wrong = output != reference
+                side = len(wrong) // MATRIX_BLOCK
+                blocks = wrong.reshape(side, MATRIX_BLOCK, side, MATRIX_BLOCK).any(axis=(1, 3))
+                differing = int(np.count_nonzero(wrong))
+                result.update(
+                    output_correct=differing == 0,
+                    differing_pixels=differing,  # numbers, for a matrix
+                    wrong_results_reached_final=int(np.count_nonzero(blocks)),
                 )
         else:
             result["digest"] = summary["digest"]

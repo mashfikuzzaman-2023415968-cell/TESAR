@@ -83,9 +83,13 @@ CONTROL_ACTIONS = frozenset({"crash", "leave", "set_malicious", "set_slowdown", 
 
 # The only computations a worker will ever run (spec S.7.1). Phase 2 binds each
 # name to its kernel in ``mdc.tasks.base.TASK_KINDS``.
-TASK_KINDS = frozenset({"img_tile", "row_stats", "synthetic"})
+TASK_KINDS = frozenset({"img_tile", "row_stats", "synthetic", "matmul"})
 # Payload expectations per kind: does TASK_ASSIGN carry an input array?
 KINDS_WITH_INPUT = frozenset({"img_tile", "row_stats"})
+
+# Matrix jobs: n x n matrices whose product is computed in square blocks of this edge.
+MATRIX_BLOCK = 128
+MAX_MATRIX_SIZE = 2048
 
 # Clamping ranges for self-reported values (spec S.6.8).
 SLOTS_CLAMP = (1, 8)
@@ -246,6 +250,7 @@ def validate_task_params(
         "img_tile": {"r", "iters"},
         "row_stats": {"edge_threshold"},
         "synthetic": {"seed", "chain_len"},
+        "matmul": {"seed", "n", "row", "col"},
     }
     if set(params) != expected[kind]:
         raise _fail("params", f"{kind} needs exactly {sorted(expected[kind])}")
@@ -254,6 +259,13 @@ def validate_task_params(
         req_int(params, "iters", 1, limits.blur_iterations)
     elif kind == "row_stats":
         req_int(params, "edge_threshold", 0, 255)
+    elif kind == "matmul":
+        req_int(params, "seed", 0, 2**63 - 1)
+        blocks = req_int(params, "n", MATRIX_BLOCK, MAX_MATRIX_SIZE) // MATRIX_BLOCK
+        if params["n"] % MATRIX_BLOCK:
+            raise _fail("n", f"must be a multiple of {MATRIX_BLOCK}")
+        req_int(params, "row", 0, blocks - 1)
+        req_int(params, "col", 0, blocks - 1)
     else:
         req_int(params, "seed", 0, 2**63 - 1)
         req_int(params, "chain_len", 1, limits.chain_len)

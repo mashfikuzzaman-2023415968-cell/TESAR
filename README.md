@@ -125,6 +125,10 @@ does, open the dashboard: its address and the file with the login token are in t
 - Chunk sizes that adapt to each device and link; replicas up to a reliability target
 - An exact offline optimum (MILP, PuLP + HiGHS) to measure how far the online rule is from it
 
+**Two kinds of work**
+- An image filter (blur and edge detection), and **matrix multiplication** up to 2048 × 2048: each
+  device computes blocks of the product. Both use the same scheduling, recovery and verification
+
 **Failures and trust**
 - Heartbeats (ACTIVE → SUSPECT → DEAD), timeouts per attempt, late results, retries, reconnects
 - Result verification with probation, sampling, tie-breaks, strikes and permanent quarantine

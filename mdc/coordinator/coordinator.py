@@ -456,7 +456,9 @@ class Coordinator:
     DASHBOARD_JOB_KEYS = (
         "scheduler.policy",
         "scheduler.alpha",
+        "job.type",
         "job.image_path",
+        "job.matrix_size",
         "job.blur_iterations",
         "verification.enabled",
         "chunking.adaptive",

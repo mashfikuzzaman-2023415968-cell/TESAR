@@ -78,7 +78,7 @@ Unknown fields are ignored (forward compatibility) and logged at DEBUG.
 | `PONG` | W→C | `seq`, `t_c` (echoed), `active_tasks`, `queued_tasks`, `battery` | — |
 | `PROBE` | C→W | `probe_id`, `t_c` | N random bytes |
 | `PROBE_ACK` | W→C | `probe_id`, `t_c` (echoed), `received_bytes` | — |
-| `TASK_ASSIGN` | C→W | `task_id`, `attempt_id`, `kind`, `params`, array fields | input array (none for `synthetic`) |
+| `TASK_ASSIGN` | C→W | `task_id`, `attempt_id`, `kind`, `params`, array fields | input array (none for `synthetic` and `matmul`) |
 | `TASK_RESULT` | W→C | `task_id`, `attempt_id`, `status` (`ok`/`error`), `error`, `compute_ms`, `queue_ms`, `t_recv_w`, `t_send_w`, array fields **or** `json_result` | output array or empty |
 | `TASK_CANCEL` | C→W | `attempt_id` | — |
 | `CONTROL` | C→W | `action` ∈ {`crash`, `leave`, `set_malicious`, `set_slowdown`, `set_drop`}, `value` | — |
@@ -145,8 +145,11 @@ Workers execute only these kinds — no code, pickles or module names ever cross
 | `img_tile` | `r` (1..`blur_radius`), `iters` (1..`blur_iterations`) | 2-D uint8, each side > 2·halo, ≤ `max_tile_pixels` | uint8 array |
 | `row_stats` | `edge_threshold` (0..255) | 2-D uint8 row strip | `{"hist": [256 ints summing to pixels], "edge_pixels", "pixels"}` |
 | `synthetic` | `seed` (≥ 0), `chain_len` (1..`chain_len` limit) | none | `{"digest": 64 hex}` |
+| `matmul` | `seed` (≥ 0), `n` (a multiple of 128, ≤ 2048), `row`, `col` (block position) | none | uint8 128 × 512: the 128 × 128 block of the product as little-endian int32 |
 
 `halo = r * iters + 1`. Both sides enforce the limits; the worker uses its own copy.
+A worker package built before `matmul` existed refuses matrix tasks, so copy the current zip to every
+phone before running a matrix job.
 
 ## 4. Handshake (inside TLS)
 
@@ -334,7 +337,8 @@ Every POST except the login form needs `Content-Type: application/json` (415) an
 
 Job body (exactly these keys): `policy` (one of `local`, `round_robin`, `fastest`,
 `most_reliable`, `tesar`), `alpha` (0–1), `image` (a name from `/api/images`),
-`blur_iterations` (1–64), `verification` and `adaptive` (booleans). Control actions: `crash`,
+`blur_iterations` (1–64), `verification` and `adaptive` (booleans). A matrix job has `matrix_size`
+(512, 1024 or 2048) in place of `image` and `blur_iterations`. Control actions: `crash`,
 `leave` (no value), `set_malicious` and `set_drop` (0–1), `set_slowdown` (1 to the worker's
 maximum); they become a `CONTROL` frame (section 3) that a worker obeys only with
 `--lab-mode --allow-demo-control`.

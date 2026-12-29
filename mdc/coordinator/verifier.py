@@ -113,9 +113,7 @@ def _claim_hashes(job: Job, task_ids: list[str] | tuple[str, ...], output: Any) 
     if isinstance(output, np.ndarray):
         if job.grid is None:
             return {}
-        row, c0, c1 = job.chunk_columns(list(task_ids))
-        tiles = job.grid.split_chunk_output(output, row, c0, c1)
-        return {job.tile_id(r, c): tile for (r, c), tile in tiles.items()}
+        return dict(job.split_output(list(task_ids), output))
     return {task_ids[0]: output}
 
 
