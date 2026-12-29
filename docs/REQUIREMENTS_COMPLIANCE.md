@@ -92,12 +92,12 @@ and port can be set on both sides, and a worker can also find the coordinator by
 `mdc/worker/worker.py:304-328`: `--coordinator`, else the last address that
 worked, else a beacon, else the address in the join code.
 
-<!-- excerpt mdc/coordinator/__main__.py:64-65 -->
+<!-- excerpt mdc/coordinator/__main__.py:65-66 -->
 ```python
 net.add_argument("--bind", default=None, help="listen address (network.coordinator_bind)")
 net.add_argument("--port", type=int, default=None, help="TCP port (network.tcp_port)")
 ```
-`mdc/coordinator/__main__.py:64-65`
+`mdc/coordinator/__main__.py:65-66`
 
 Loopback is used only by the trusted local worker, the dashboard's safe default and the explicit
 `--insecure-dev` mode; `scripts/check_requirements.py` fails if the literal appears anywhere else.

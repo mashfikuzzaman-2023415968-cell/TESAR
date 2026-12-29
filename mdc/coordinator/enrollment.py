@@ -147,8 +147,10 @@ def _device_to_json(device: Device) -> dict[str, Any]:
 
 
 @contextmanager
-def _file_lock(lock_path: Path) -> Iterator[None]:
+def file_lock(lock_path: Path, wait: bool = True) -> Iterator[None]:
     """Exclusive inter-process lock (``flock`` on POSIX, ``msvcrt`` on Windows).
+
+    With ``wait=False`` a lock that is taken raises ``BlockingIOError`` at once.
 
     ``sys.platform`` checks (rather than ``os.name``) let mypy skip the branch
     for the other operating system.
@@ -158,7 +160,12 @@ def _file_lock(lock_path: Path) -> Iterator[None]:
         if sys.platform == "win32":  # pragma: no cover - exercised on Windows only
             import msvcrt  # noqa: PLC0415 - Windows-only module
 
-            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            try:
+                msvcrt.locking(fd, msvcrt.LK_LOCK if wait else msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                if wait:
+                    raise
+                raise BlockingIOError(str(exc)) from None
             try:
                 yield
             finally:
@@ -166,7 +173,7 @@ def _file_lock(lock_path: Path) -> Iterator[None]:
         else:
             import fcntl  # noqa: PLC0415 - POSIX-only module
 
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            fcntl.flock(fd, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
             try:
                 yield
             finally:
@@ -222,7 +229,7 @@ class DeviceRegistry:
 
     def reload(self) -> None:
         """Re-read the registry from disk."""
-        with _file_lock(self.lock_path):
+        with file_lock(self.lock_path):
             self._devices = self._read()
             self._mtime_ns = self.path.stat().st_mtime_ns if self.path.exists() else None
 
@@ -237,7 +244,7 @@ class DeviceRegistry:
     @contextmanager
     def _transaction(self) -> Iterator[list[Device]]:
         """Lock, re-read, let the caller modify the list, then write it atomically."""
-        with _file_lock(self.lock_path):
+        with file_lock(self.lock_path):
             devices = self._read()
             yield devices
             self._write(devices)

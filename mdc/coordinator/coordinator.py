@@ -14,7 +14,7 @@
         output.png / reference.png / report.json -> job_finished event
     Coordinator.stop()
         beacons, scheduler, pings, server (every connection closed), local
-        worker, event log, in that order, so nothing writes after its
+        worker, trust history, event log, in that order, so nothing writes after its
         dependency is gone.
 
 All blocking work (image loading, reference, PNG encoding, benchmark) runs in
@@ -62,6 +62,7 @@ from mdc.coordinator.registry import Registry
 from mdc.coordinator.scheduler import Scheduler
 from mdc.coordinator.security_log import SecurityLog
 from mdc.coordinator.server import REVOCATION_CHECK_S, Server, ServerContext
+from mdc.coordinator.trust import TrustError, TrustHistory
 from mdc.coordinator.verifier import Verifier
 from mdc.tasks.benchmark import run_benchmark
 
@@ -124,6 +125,7 @@ class Coordinator:
         self.assembler: Assembler
         self.local_credential: LocalCredential | None = None
         self.local_worker: LocalWorker | None = None
+        self.trust: TrustHistory
         self.ssl_context: Any = None
         self.beacon: BeaconSender | None = None
 
@@ -154,6 +156,13 @@ class Coordinator:
         self.registry = Registry(self.events, self.netlog)
         self.local_bench_ms_per_unit = await loop.run_in_executor(None, run_benchmark)
         self.estimators = Estimators.from_config(cfg)
+        # Read before a port is open: a damaged history must not let anybody back in.
+        try:
+            self.trust = TrustHistory(self.devices, self.estimators.reputation, self.registry)
+        except TrustError:
+            self.events.close()
+            self.security_log.close()
+            raise
         self.dispatcher = Dispatcher(
             cfg,
             self.registry,
@@ -241,6 +250,8 @@ class Coordinator:
         self.beacon.start()
         self.detector.start()
         self.scheduler.start()
+        self.trust.open()
+        self.events.subscribe(self._on_event)
         self._started = True
         self.events.emit(
             "coordinator_started",
@@ -272,6 +283,7 @@ class Coordinator:
         await self.server.stop()
         if self.local_worker is not None:
             await self.local_worker.stop()
+        self.trust.close()
         self.events.close()
         self.security_log.close()
         self.netlog.flush()
@@ -286,6 +298,11 @@ class Coordinator:
         await self.stop()
 
     # ----------------------------------------------------------- workers
+
+    def _on_event(self, event: dict[str, Any]) -> None:
+        # At once, not at the end of the job: a crash must not forget who was caught.
+        if event["type"] in {"worker_strike", "worker_quarantined"}:
+            self.trust.save()
 
     def _on_change(self) -> None:
         self.scheduler.trigger()
@@ -428,6 +445,7 @@ class Coordinator:
             self.scheduler.stop_job()
             self.estimators.energy.end_job()
             self.job = None
+            self.trust.save(job)
         speeds, fallback = self.local_speeds()
         report = build_report(
             job,

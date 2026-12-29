@@ -62,6 +62,7 @@
     grid: null,
     tiles: [],
     workers: [],
+    trust: [],
     metrics: null,
     csrf: "",
     events: [],
@@ -80,7 +81,7 @@
     lastJobStatus: null,
     lastJobId: null,
     images: null,
-    dirty: { kpis: true, tiles: true, workers: true, events: true, result: true },
+    dirty: { kpis: true, tiles: true, workers: true, trust: true, events: true, result: true },
   };
 
   // ------------------------------------------------------------ helpers
@@ -250,6 +251,7 @@
     S.grid = data.grid;
     S.tiles = data.tiles || [];
     S.workers = data.workers || [];
+    S.trust = data.trust || [];
     S.metrics = data.metrics;
     if (data.csrf) {
       S.csrf = data.csrf;
@@ -260,7 +262,7 @@
       addEvent(ev, true);
     });
     noteJob(true);
-    markDirty("kpis", "tiles", "workers", "events", "result");
+    markDirty("kpis", "tiles", "workers", "trust", "events", "result");
   }
 
   function applyState(data) {
@@ -277,6 +279,10 @@
         S.tiles[index] = change.slice(1);
       }
     });
+    if (data.trust) {
+      S.trust = data.trust;
+      markDirty("trust");
+    }
     noteJob(false);
     markDirty("kpis", "tiles", "workers", "result");
   }
@@ -1209,6 +1215,74 @@
     renderLegend();
   }
 
+  // ------------------------------------------------------------ trust history
+
+  function verdict(t) {
+    if (t.quarantined_at) {
+      return ["badge-bad", "icon-x", "Quarantined since " + new Date(t.quarantined_at).toLocaleDateString()];
+    }
+    if (t.rep >= 0.9) {
+      return ["badge-ok", "icon-check", "Reliable"];
+    }
+    return t.rep < 0.3 ? ["badge-warn", "icon-warn", "Unreliable"] : ["badge-muted", "icon-info", "Not sure yet"];
+  }
+
+  function sparkline(t) {
+    var svg = document.createElementNS(SVG_NS, "svg");
+    var reps = t.points.map(function (point) {
+      return point[1];
+    });
+    svg.setAttribute("class", "spark" + (t.quarantined_at ? " spark-bad" : ""));
+    svg.setAttribute("viewBox", "0 0 124 32");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Reputation of " + t.name + " after its last " + reps.length +
+      " job(s): " + reps.map(number2.format).join(", "));
+    var step = reps.length > 1 ? 116 / (reps.length - 1) : 0;
+    var xy = reps.map(function (rep, i) {
+      return [4 + i * step, 28 - 24 * rep];
+    });
+    var line = document.createElementNS(SVG_NS, "polyline");
+    line.setAttribute("points", xy.join(" "));
+    svg.appendChild(line);
+    var last = xy[xy.length - 1];
+    var dot = document.createElementNS(SVG_NS, "circle");
+    dot.setAttribute("cx", last[0]);
+    dot.setAttribute("cy", last[1]);
+    dot.setAttribute("r", 3);
+    svg.appendChild(dot);
+    return svg;
+  }
+
+  function renderTrust() {
+    var known = S.trust.filter(function (t) {
+      return t.points.length || t.strikes;
+    }).sort(function (a, b) {
+      return a.name.localeCompare(b.name);
+    });
+    $("trust-empty").hidden = known.length > 0;
+    $("trust-wrap").hidden = known.length === 0;
+    var rows = known.map(function (t) {
+      var tr = el("tr");
+      var graph = el("td");
+      if (t.points.length) {
+        graph.appendChild(sparkline(t));
+      }
+      var spec = verdict(t);
+      var badge = el("span", "badge " + spec[0]);
+      badge.appendChild(icon(spec[1]));
+      badge.appendChild(el("span", null, spec[2]));
+      var last = el("td");
+      last.appendChild(badge);
+      [el("td", null, t.name), graph, el("td", null, number2.format(t.rep)),
+        el("td", null, t.successes + " / " + t.failed + " / " + t.wrong),
+        el("td", null, String(t.strikes)), last].forEach(function (cell) {
+        tr.appendChild(cell);
+      });
+      return tr;
+    });
+    $("trust-tbody").replaceChildren.apply($("trust-tbody"), rows);
+  }
+
   function initWorkers() {
     $("view-cards").addEventListener("click", function () {
       setView("cards");
@@ -1582,7 +1656,7 @@
   function render() {
     renderQueued = false;
     var d = S.dirty;
-    S.dirty = { kpis: false, tiles: false, workers: false, events: false, result: false };
+    S.dirty = { kpis: false, tiles: false, workers: false, trust: false, events: false, result: false };
     if (d.kpis) {
       renderKpis();
     }
@@ -1591,6 +1665,9 @@
     }
     if (d.workers) {
       renderWorkers();
+    }
+    if (d.trust) {
+      renderTrust();
     }
     if (d.events) {
       renderEvents();

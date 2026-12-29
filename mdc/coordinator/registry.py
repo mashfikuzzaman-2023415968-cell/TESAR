@@ -13,7 +13,8 @@
 Records are keyed by ``worker_id`` (the enrolled identity), not by session:
 a phone that drops off WiFi and comes back keeps its history (speed
 estimates now, reputation from Phase 7). QUARANTINED is sticky for the
-coordinator's lifetime, even across reconnects (spec S.8.6).
+coordinator's lifetime, even across reconnects (spec S.8.6), and beyond it:
+:mod:`mdc.coordinator.trust` remembers strikes and quarantine (:meth:`Registry.remember`).
 
 Every transition is logged as a ``worker_state`` event and, when the registry
 has a :class:`~mdc.common.netlog.NetLog`, as a ``STATE`` console line (warning
@@ -206,6 +207,7 @@ class Registry:
         self.events = events
         self.netlog = netlog
         self._records: dict[str, WorkerRecord] = {}
+        self._past: dict[str, tuple[int, bool]] = {}  # strikes, quarantined (earlier runs)
 
     def __iter__(self) -> Iterator[WorkerRecord]:
         return iter(list(self._records.values()))
@@ -217,12 +219,19 @@ class Registry:
         """The record of ``worker_id``, if it ever connected."""
         return self._records.get(worker_id)
 
+    def remember(self, worker_id: str, strikes: int, quarantined: bool) -> None:
+        """Apply an earlier run's strikes and quarantine when this worker first connects."""
+        self._past[worker_id] = (strikes, quarantined)
+
     def upsert(self, worker_id: str, name: str) -> WorkerRecord:
         """Return the existing record (reconnect) or create a new one."""
         record = self._records.get(worker_id)
         if record is None:
             record = WorkerRecord(worker_id=worker_id, name=name, joined_t=monotonic())
             self._records[worker_id] = record
+            record.strikes, quarantined = self._past.get(worker_id, (0, False))
+            if quarantined:
+                self.set_state(record, WorkerState.QUARANTINED, "caught before the restart")
         else:
             record.name = name
         return record

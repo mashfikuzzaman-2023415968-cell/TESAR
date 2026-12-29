@@ -1,7 +1,7 @@
 """Reputation and failure rate: how reliable is each worker? (spec Phase 7).
 
 **Beta reputation**, per ``worker_id`` (the enrolled identity, so history
-survives reconnects within one coordinator run)::
+survives reconnects, and restarts through :mod:`mdc.coordinator.trust`)::
 
     s, f start at prior_success, prior_failure          (1, 1 -> rep 0.5)
     on every event:   s *= decay ; f *= decay            (old behaviour fades)
@@ -140,6 +140,31 @@ class Reputation:
         record.fail_fraction.update(1.0 if failed else 0.0)
         record.attempt_s.update(duration)
         record.attempts += 1
+
+    # ------------------------------------------------- remembering (trust.py)
+
+    def export(self, worker_id: str) -> dict[str, Any]:
+        """Everything known about one worker, as JSON-friendly values."""
+        r = self._entry(worker_id)
+        return {
+            "s": r.s,
+            "f": r.f,
+            "successes": r.successes,
+            "failures": dict(r.failures),
+            "attempts": r.attempts,
+            "fail_fraction": r.fail_fraction.value if r.fail_fraction else None,
+            "attempt_s": r.attempt_s.value if r.attempt_s else None,
+        }
+
+    def restore(self, worker_id: str, data: dict[str, Any]) -> None:
+        """The reverse of :meth:`export` (``data`` was validated by the caller)."""
+        s, f, alpha = float(data["s"]), float(data["f"]), self.cfg.failure_rate_ewma_alpha
+        record = _Record(s, f, data["successes"], dict(data["failures"]), data["attempts"])
+        if data["fail_fraction"] is not None:
+            record.fail_fraction = EWMA(alpha, data["fail_fraction"])
+            record.attempt_s = EWMA(alpha, data["attempt_s"])
+        record.warned = s / (s + f) < WARN_BELOW  # announced before the restart
+        self._records[worker_id] = record
 
     # ------------------------------------------------------------- queries
 

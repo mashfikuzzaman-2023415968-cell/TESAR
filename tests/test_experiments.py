@@ -34,6 +34,7 @@ def _load(name: str) -> ModuleType:
 RM = _load("run_matrix")
 PL = _load("plots")
 PF = _load("paper_formula")
+KD = _load("known_devices")
 
 
 def _definition(**changes: Any) -> dict[str, Any]:
@@ -483,3 +484,31 @@ def test_judge_uses_the_configured_faults_not_the_reputation() -> None:
     inst = PF.milp.load_instance(snap)
     _speedup, all_ok = PF.judge(inst, {"t0": snap["workers"][1]["worker_id"]})
     assert all_ok == pytest.approx(0.8)
+
+
+# ----------------------------------------------------------------- E9: known devices
+
+
+def test_known_devices_pairs_jobs_of_the_same_round() -> None:
+    times = {"known": 2.0, "restarted": 3.0, "forgotten": 5.0, "round_robin": 4.0, "fastest": 4.5}
+    rows = [
+        {
+            "profile": "p",
+            "session": 0,
+            "round": r,
+            "variant": v,
+            "makespan_s": t + 10 * r,  # the laptop gets slower: pairs must not notice
+            "replicas": 0,
+            "failed_attempts": 0,
+            "output_correct": r != 2,
+        }
+        for r in (1, 2)
+        for v, t in times.items()
+    ]
+    rows.append({**rows[0], "round": 0, "variant": "warm_up_1", "makespan_s": 999.0})
+    table = {line["variant"]: line for line in KD.summarize(rows)}
+    assert table["forgotten"]["restarted_minus_this_s"].mean == pytest.approx(-2.0)
+    assert table["known"]["restarted_minus_this_s"].high == pytest.approx(1.0)
+    assert table["restarted"]["restarted_minus_this_s"] is None
+    assert table["restarted"]["makespan_s"].mean == pytest.approx(18.0)
+    assert (table["fastest"]["jobs"], table["fastest"]["correct"]) == (2, 1)

@@ -45,6 +45,7 @@ from mdc.common.netlog import add_netlog_args, color_enabled, netlog_from_args
 from mdc.coordinator.beacon import beacon_name, local_addresses
 from mdc.coordinator.coordinator import Coordinator, JobFailed, run_until_stopped
 from mdc.coordinator.policies import UnknownPolicyError
+from mdc.coordinator.trust import TrustError
 from mdc.dashboard import Dashboard
 from mdc.dashboard.backend import CoordinatorBackend
 
@@ -218,6 +219,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             cfg, insecure_dev=args.insecure_dev, output_dir=output_dir, netlog=netlog
         )
         return asyncio.run(amain(args, cfg, coordinator))
+    except TrustError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
     except UnknownPolicyError as exc:
         print(
             f"error: {exc} (set scheduler.policy, e.g. --set scheduler.policy=round_robin)",

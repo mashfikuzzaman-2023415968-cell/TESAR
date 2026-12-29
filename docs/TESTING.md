@@ -542,3 +542,16 @@ The figures themselves are checked by eye; the tests only prove that they are wr
 - Gate check P14: the README's three quick-start commands in a clean copy with a fresh `HOME`.
 
 What tests cannot show is in `docs/MANUAL_TEST_PLAN.md`: other machines, phones, a real browser.
+
+## Trust history (after Phase 14)
+
+- `tests/test_trust.py` (14): everything learned survives a restart exactly and goes on from there; quarantine
+  is sticky and keeps its date; points only for devices that worked, at most 30; the local worker and
+  revoked devices are not kept; private file without secrets; some 30 kinds of damage are refused and the
+  file is left alone; the command line reports it in one line; a full disk does not stop the
+  coordinator; a second coordinator does not write; `forget`. End to end with real processes: a liar is
+  caught, the coordinator restarts, the liar gets no work, the honest devices keep their reputation and their
+  first results are checked again.
+- `tests/test_experiments.py` (+1): E9 compares jobs of the same round.
+- In a real Chrome: the panel in light, dark and at 360 px, no console errors, before and after a restart
+  and after killing the coordinator with SIGKILL.

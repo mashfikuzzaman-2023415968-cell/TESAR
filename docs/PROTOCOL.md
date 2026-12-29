@@ -197,7 +197,8 @@ coordinator times the probe from its own record of the send time; the echoed `pr
 still ends PROBING but gives no bandwidth sample. CHALLENGE sent → HELLO received is the
 worker's first RTT sample; PONGs give the rest. If the same
 `worker_id` connects again while an old session exists, the old session is closed and its
-in-flight attempts are reassigned; reputation is keyed by `worker_id`, so it carries over.
+in-flight attempts are reassigned; reputation is keyed by `worker_id`, so it carries over,
+also across a restart of the coordinator (`mdc/coordinator/trust.py`).
 
 ### Worker reactions to handshake outcomes
 
@@ -358,7 +359,9 @@ maximum); they become a `CONTROL` frame (section 3) that a worker obeys only wit
               "failed","wrong","energy_pred_j","energy_meas_j","avg_chunk","strikes"}, ...],
  "metrics": {"speedup_est","attempts","verifications","mismatches","replicas","quarantined",
              "energy_pred_j","energy_meas_j"},
- "events": [the last 50 events]}
+ "events": [the last 50 events],
+ "trust": [{"id","name","rep","successes","failed","wrong","strikes","quarantined_at",
+            "points": [[time, reputation], ...]}, ...]}
 ```
 
 Tile codes: `p` pending, `r` running, `d` done, `y` verifying, `v` verified, `w` wrong (shown for
@@ -373,7 +376,7 @@ first message is `{"kind":"snapshot","data": <state + csrf>}`, then in queue ord
 - `{"kind":"event","data": <event as in events.jsonl>}` for every new event;
 - every `push_interval_s`: `{"kind":"state","data": {"job","workers","metrics","tiles_changed":
   [[index, code, colour, verified, attempts], ...],"dropped": N}}`, plus `grid` and `tiles`
-  when a new job started or after this client lost messages.
+  when a new job started or after this client lost messages, and `trust` after a job or a strike.
 
 Each client's queue holds at most 1000 messages; extras are dropped and counted in `dropped`.
 The server pings every 20 s and closes a peer silent for 40 s (code 1001); a peer that does not

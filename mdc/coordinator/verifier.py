@@ -40,7 +40,7 @@ only if one of the two is trusted, or has ``rep >= 0.9`` and at least 10
 trusted-verified results; otherwise a trusted check is still forced.
 
 **Quarantine.** At ``strikes >= strikes_to_quarantine`` a worker becomes
-QUARANTINED (sticky for the coordinator's lifetime, also across reconnects),
+QUARANTINED (sticky, also across reconnects and restarts, see ``trust.py``),
 its in-flight attempts are cancelled and requeued, and every result it
 produced that is not yet verified is thrown away and recomputed by others
 (retroactive repair, cascading to dependents).

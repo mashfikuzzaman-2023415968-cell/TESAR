@@ -40,6 +40,7 @@ and bookkeeping and never blocks for more than a few milliseconds (tested by
 | `dispatcher.py` | Attempts: send, result checks (ownership, late rules, integrity, schema, staleness), accept, requeue, cancel, timeouts, error backoff |
 | `verifier.py` | Result verification (Phase 10): probation and random spot checks, dispatch to the trusted local worker (or the best non-claimant), judging by hash, trusted tiebreak, collusion rule, strikes, quarantine, retroactive repair and taint propagation; the job waits for outstanding checks |
 | `reputation.py` | Beta reputation per `worker_id` (decay, per-kind failure weights), failure rate λ = −ln(1−p)/T, task reliability R = rep·e^(−λ·t), battery eligibility |
+| `trust.py` | Trust history (`state_dir/trust.json`): restores reputation, strikes and quarantine at start, saves them after every job and strike, keeps the reputation after each of the last 30 jobs for the dashboard |
 | `job.py`, `job_builder.py` | Task DAG and its construction (Phase 2); image, synthetic and matrix jobs |
 | `assembler.py` | Reference in a background thread (cached in `runs/.cache/`), stage 3, comparison |
 | `metrics.py` | `report.json` |
@@ -141,7 +142,7 @@ gives `DISCONNECT … requeue=N`, `STATE …→DEAD` and `RETRY`; a wrong result
 
 **Worker** (`registry.py`; a transition that is not listed is refused as a programming error):
 
-![Worker states: CONNECTING, PROBING, ACTIVE and SUSPECT (no pong for 3 s) while connected; DEAD after 6 s without a pong or a lost connection, LEFT after BYE; both can reconnect; two strikes lead from any state to QUARANTINED](images/worker_states.png)
+![Worker states: CONNECTING, PROBING, ACTIVE and SUSPECT (no pong for 3 s) while connected; DEAD after 6 s without a pong or a lost connection, LEFT after BYE; both can reconnect; two strikes lead from any state to QUARANTINED, which also survives a restart](images/worker_states.png)
 
 **Task** (`job.py`):
 
