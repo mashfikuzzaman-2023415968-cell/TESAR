@@ -819,3 +819,12 @@ the number of checked results is not saved, so checks start again after a restar
 the coordinator instead of being ignored; old records do not fade with time, because `tesar` never
 excludes a device for a low reputation, so an unlucky one keeps getting work and can recover; `mdc.cli
 forget` gives a device a second chance.
+
+**2026-12-29 — After Phase 14 — One wrong result is enough to check everything from a device, beyond spec S.8.6.** The
+specification throws away unconfirmed results only at quarantine, the second strike. If the job ended in between,
+the other lies stayed in the output. The results are checked and not simply redone: only the laptop's answer
+is certain, and a check also finds the second lie. Quarantine still needs two strikes, so a single fault does
+not lock a device out. Measured with the same seeds: 105 → 141 correct jobs of 180 after a restart, for the
+same number of checks. `verification.check_all` is a separate switch and not `base_prob=1`, because it
+promises more: only the laptop confirms, and a check is never skipped. It is off by default, because it costs
+all the speed-up (E10). `base_prob` stays at 0.05; that remains a decision for the team.

@@ -892,6 +892,7 @@
       ["Speed-up", job.speedup ? "×" + number2.format(job.speedup) : "—"],
       ["Verifications", fmt((S.metrics || {}).verifications, number0, "0")],
       ["Repaired tiles", fmt(job.repaired_tasks, number0, "0")],
+      ["Unchecked results", fmt(job.unverified_results, number0, "—")],
     ];
     var nodes = stats.map(function (pair) {
       var div = el("div");
@@ -1355,6 +1356,7 @@
     var alpha = parseFloat($("f-alpha").value);
     $("f-alpha-value").textContent = number2.format(alpha);
     $("f-alpha").disabled = policy !== "tesar";
+    $("f-check-all").disabled = !$("f-verify").checked;
     $("f-alpha-sentence").textContent = policy === "tesar"
       ? alphaSentence(alpha)
       : "α only applies to the tesar policy.";
@@ -1404,6 +1406,7 @@
         $("f-alpha").value = S.job.alpha;
       }
       $("f-type").value = isMatrix() ? "matrix" : "image";
+      $("f-check-all").checked = S.job.check_all === true;
     }
     syncForm();
     $("job-error").hidden = true;
@@ -1451,6 +1454,7 @@
       policy: $("f-policy").value,
       alpha: parseFloat($("f-alpha").value),
       verification: $("f-verify").checked,
+      check_all: $("f-verify").checked && $("f-check-all").checked,
       adaptive: $("f-adaptive").checked,
     };
     if (matrix) {
@@ -1490,6 +1494,7 @@
     $("drawer-close").addEventListener("click", closeDrawer);
     $("drawer-backdrop").addEventListener("click", closeDrawer);
     $("f-policy").addEventListener("change", syncForm);
+    $("f-verify").addEventListener("change", syncForm);
     $("f-type").addEventListener("change", syncForm);
     $("f-alpha").addEventListener("input", syncForm);
     $("job-form").addEventListener("submit", submitJob);

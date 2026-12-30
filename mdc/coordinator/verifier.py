@@ -10,7 +10,8 @@
   correctly hashed but wrong image; only **re-execution** finds that.
 
 **What is checked.** Every accepted result of an untrusted worker: its first
-``probation_tasks`` accepted results always (probation), afterwards with
+``probation_tasks`` accepted results always (probation), every result of a
+worker with a strike, and with ``check_all`` simply every result; otherwise with
 probability ``p = min(1, base_prob + (1 - rep) * low_rep_boost)`` from a
 seeded RNG (reproducible experiments). The trusted local worker's results are
 never checked (they are the ground truth). A check re-executes the producing
@@ -37,7 +38,13 @@ on the same wrong result are all caught. If no worker can ever run a check,
 **Collusion rule (spec S.8 item 5).** Two matching results from untrusted
 workers (a replica, a late copy, an untrusted verifier) count as verification
 only if one of the two is trusted, or has ``rep >= 0.9`` and at least 10
-trusted-verified results; otherwise a trusted check is still forced.
+trusted-verified results, and no strike; otherwise a trusted check is still forced.
+With ``check_all`` only the trusted local worker counts, and a check that nobody can
+run yet waits for it instead of being skipped.
+
+**One lie, everything is checked.** At the first strike all results of that worker
+in this job that nobody checked yet get a check as well, and so does everything it
+sends from then on (strikes are kept over restarts, see ``trust.py``).
 
 **Quarantine.** At ``strikes >= strikes_to_quarantine`` a worker becomes
 QUARANTINED (sticky, also across reconnects and restarts, see ``trust.py``),
@@ -98,7 +105,7 @@ class Check:
     task_ids: tuple[str, ...]  # the chunk re-executed
     claims: tuple[str, ...]  # the tiles judged (stored by the producer)
     producer: str
-    reason: str  # probation | random | replica | tiebreak
+    reason: str  # probation | strike | all | random | replica | tiebreak
     epochs: dict[str, int]
     produced_t: float  # when the producer's result arrived (detection latency)
     hashes: dict[str, dict[str, str]] = field(default_factory=dict)  # worker -> claim -> sha
@@ -146,6 +153,8 @@ class Verifier:
         # Lifetime (not per job): probation is for *new* workers.
         self.accepted_seen: dict[str, int] = {}
         self.trusted_verified: dict[str, int] = {}
+        # This job's results that no check was created for, by worker (see _recheck).
+        self.unchecked: dict[str, list[tuple[Attempt, tuple[str, ...]]]] = {}
         self._reset_counters()
 
     def _reset_counters(self) -> None:
@@ -173,6 +182,7 @@ class Verifier:
         self.job = job
         self.checks = {}
         self._by_attempt = {}
+        self.unchecked = {}
         self._reset_counters()
 
     def outstanding(self) -> int:
@@ -196,6 +206,10 @@ class Verifier:
         record = self.registry.get(worker_id)
         return record is not None and record.trusted
 
+    def _strikes(self, worker_id: str) -> int:
+        record = self.registry.get(worker_id)
+        return record.strikes if record is not None else 0
+
     def probability(self, worker_id: str) -> float:
         """``min(1, base_prob + (1 - rep) * low_rep_boost)``."""
         rep = self.reputation.rep(worker_id)
@@ -208,6 +222,8 @@ class Verifier:
             return False
         if record.trusted:
             return True
+        if record.strikes or self.vcfg.check_all:
+            return False
         return (
             self.reputation.rep(worker_id) >= COLLUSION_MIN_REP
             and self.trusted_verified.get(worker_id, 0) >= COLLUSION_MIN_TRUSTED_VERIFIED
@@ -243,14 +259,25 @@ class Verifier:
         self.checks[check.check_id] = check
         return check
 
-    def _stale(self, job: Job, check: Check) -> bool:
-        """A claim was invalidated or replaced since the check was created."""
-        return any(
-            job.tasks[t].epoch != check.epochs[t]
-            or job.tasks[t].produced_by != check.producer
-            or job.tasks[t].status not in SATISFIED
-            for t in check.claims
+    def _current(self, job: Job, check: Check, task_id: str) -> bool:
+        """The producer's claim is still the stored result (not invalidated or replaced)."""
+        task = job.tasks[task_id]
+        return (
+            task.epoch == check.epochs[task_id]
+            and task.produced_by == check.producer
+            and task.status in SATISFIED
         )
+
+    def _stale(self, job: Job, check: Check) -> bool:
+        """Drop outdated claims from the check; forget it (True) if none is left."""
+        left = tuple(t for t in check.claims if self._current(job, check, t))
+        if not left:
+            self._close(job, check, verified=False)
+            return True
+        check.claims = left
+        kept = {w: {t: h[t] for t in left if t in h} for w, h in check.hashes.items()}
+        check.hashes = {w: h for w, h in kept.items() if h}
+        return False
 
     def _close(self, job: Job, check: Check, verified: bool) -> None:
         """Forget a check; its claims stop being VERIFYING (verified or not)."""
@@ -258,12 +285,9 @@ class Verifier:
         if check.attempt_id is not None:
             self._by_attempt.pop(check.attempt_id, None)
         for tid in check.claims:
-            task = job.tasks[tid]
-            if task.produced_by != check.producer or task.status is not TaskStatus.VERIFYING:
-                continue
-            task.status = TaskStatus.DONE
-            if verified:
-                task.verified = True
+            if self._current(job, check, tid):
+                job.tasks[tid].status = TaskStatus.DONE
+                job.tasks[tid].verified |= verified
 
     # ------------------------------------------------------ deciding checks
 
@@ -277,9 +301,14 @@ class Verifier:
         self.accepted_seen[wid] = seen
         if seen <= self.vcfg.probation_tasks:
             reason = "probation"
+        elif self._strikes(wid):
+            reason = "strike"
+        elif self.vcfg.check_all:
+            reason = "all"
         elif self.rng.random() < self.probability(wid):
             reason = "random"
         else:
+            self.unchecked.setdefault(wid, []).append((attempt, tuple(claims)))
             return
         self._new_check(
             job,
@@ -324,16 +353,20 @@ class Verifier:
             (
                 c
                 for c in self.checks.values()
-                if c.producer == producer and set(claims) <= set(c.claims)
+                if c.producer == producer
+                and set(claims) <= set(c.claims)
+                and all(self._current(job, c, t) for t in claims)
             ),
             None,
         )
         if agree and (self.vouches(attempt.worker_id) or self.vouches(producer)):
             self.free_replica_matches += 1
             self._emit_result(claims, producer, attempt.worker_id, True, "replica")
-            if check is not None and check.attempt_id is None:
-                self._close(job, check, verified=True)
-            elif check is None:
+            if check is not None:
+                # A copy of only some of its tiles does not settle the others.
+                if check.attempt_id is None and set(claims) == set(check.claims):
+                    self._close(job, check, verified=True)
+            else:
                 for tid in claims:
                     job.tasks[tid].verified = True
             self._changed()
@@ -365,7 +398,6 @@ class Verifier:
             if check.attempt_id is not None:
                 continue
             if self._stale(job, check):
-                self._close(job, check, verified=False)
                 continue
             target = self._choose(check, capacity, usable)
             if target is None:
@@ -415,7 +447,8 @@ class Verifier:
                 return local.worker_id
             return None
         if check.need_trusted:
-            return ""  # no trusted worker exists to settle it
+            # no trusted worker exists to settle it
+            return None if self.vcfg.check_all else ""
         candidates = [
             r
             for r in self.registry.active()
@@ -432,7 +465,7 @@ class Verifier:
         could_later = any(
             r.state in LIVE_STATES and r.worker_id not in check.excluded for r in self.registry
         )
-        return None if could_later else ""
+        return None if could_later or self.vcfg.check_all else ""
 
     def _skip(self, job: Job, check: Check) -> None:
         reason = "no_trusted_tiebreak" if check.need_trusted else "no_verifier"
@@ -472,7 +505,6 @@ class Verifier:
             return
         check.attempt_id = None
         if self._stale(job, check):
-            self._close(job, check, verified=False)
             self._changed()
             return
         values = _claim_hashes(job, attempt.task_ids, output)
@@ -512,8 +544,9 @@ class Verifier:
         """A trusted result decides: who agreed is right, who differed gets a strike."""
         producer_ok = check.hashes[check.producer] == hashes
         self._emit_result(check.claims, check.producer, verifier, producer_ok, check.reason)
-        wrong = [w for w, h in check.hashes.items() if h != hashes]
-        right = [w for w, h in check.hashes.items() if h == hashes]
+        # A copy may cover only some of the tiles: it is judged on those.
+        wrong = [w for w, h in check.hashes.items() if any(hashes[t] != h[t] for t in h)]
+        right = [w for w in check.hashes if w not in wrong]
         if wrong:
             self.mismatches += 1  # once per decided check in which someone was wrong
         for wid in right:
@@ -533,7 +566,7 @@ class Verifier:
             if tid in bad:
                 repaired.append(tid)
                 repaired.extend(job.replace_result(tid, values[tid], verifier))
-            elif job.tasks[tid].status is TaskStatus.VERIFYING:
+            else:
                 job.tasks[tid].status = TaskStatus.DONE
                 job.tasks[tid].verified = True
         self._announce_repair(job, repaired, "repaired", check.producer)
@@ -601,7 +634,7 @@ class Verifier:
             self.strike(record, cause)
 
     def strike(self, record: WorkerRecord, cause: str) -> None:
-        """One strike; quarantine at ``strikes_to_quarantine`` (any cause)."""
+        """One strike: recheck its results; quarantine at ``strikes_to_quarantine`` (any cause)."""
         record.strikes += 1
         self.events.emit(
             "worker_strike", worker_id=record.worker_id, strikes=record.strikes, cause=cause
@@ -614,6 +647,26 @@ class Verifier:
             and not record.trusted
         ):
             self.quarantine(record)
+        else:
+            self._recheck(record.worker_id)
+
+    def _recheck(self, worker_id: str) -> None:
+        """Check everything of this worker that the job uses and nobody has checked."""
+        job = self.job
+        if job is None or job.end_t is not None:
+            return
+        for attempt, claims in self.unchecked.pop(worker_id, []):
+            left = tuple(
+                t
+                for t in claims
+                if job.tasks[t].produced_by == worker_id
+                and job.tasks[t].status is TaskStatus.DONE
+                and not job.tasks[t].verified
+            )
+            if left:
+                produced_t = attempt.result_t or monotonic()
+                self._new_check(job, tuple(attempt.task_ids), left, worker_id, "strike", produced_t)
+        self._changed()
 
     def quarantine(self, record: WorkerRecord) -> None:
         """QUARANTINED for good, in-flight work back to the queue, retroactive repair."""
@@ -626,7 +679,7 @@ class Verifier:
         retro: list[str] = []
         affected: list[str] = []
         job = self.job
-        if job is not None:
+        if job is not None and job.end_t is None:  # not while the final result is put together
             for check in [c for c in self.checks.values() if c.producer == wid]:
                 self._close(job, check, verified=False)
             for task in list(job.tasks.values()):
@@ -659,6 +712,11 @@ class Verifier:
             "free_replica_matches": self.free_replica_matches,
             "repaired_tasks": self.repaired_tasks,
             "verifications_skipped": self.skipped,
+            "unverified_results": sum(
+                not t.verified for t in self.job.tasks.values() if t.kind != "final"
+            )
+            if self.job is not None
+            else 0,
             "quarantined": len(self.quarantined),
             "detection_latency_s": [
                 round(v, 4) for v in self.detection_latency_s.values() if math.isfinite(v)

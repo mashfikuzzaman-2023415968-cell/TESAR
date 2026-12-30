@@ -1,0 +1,13 @@
+# E10 (cheaters): the price of checking every result, next to the laptop working alone.
+# Runtime: 30 runs, about 4 min on a 16-thread laptop. See docs/EXPERIMENTS.md.
+name: e10_check_all_cheaters
+cluster_profile: configs/cluster_profiles/hetero_malicious6.yaml
+repetitions: 10
+base_overrides:
+  - job.image_path=data/images/test_2048.png
+  - job.blur_iterations=60
+  - scheduler.policy=tesar
+matrix:
+  verification.check_all: [false, true]
+local_baseline: true
+timeout_s: 300

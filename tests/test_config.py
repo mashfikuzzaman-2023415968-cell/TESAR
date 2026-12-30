@@ -162,6 +162,13 @@ def test_wrong_types_rejected(override: str, fragment: str) -> None:
         load_config(overrides=[override])
 
 
+@pytest.mark.parametrize("missing", ["verification.enabled", "workers.local_worker"])
+def test_check_all_needs_a_trusted_checker(missing: str) -> None:
+    assert load_config(None, ["verification.check_all=true"]).verification.check_all
+    with pytest.raises(ConfigError, match="check_all"):
+        load_config(None, ["verification.check_all=true", f"{missing}=false"])
+
+
 @pytest.mark.parametrize(
     "override",
     [

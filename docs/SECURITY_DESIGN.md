@@ -296,7 +296,10 @@ join code would make the phone unable to connect. `network.advertise_host` or `-
   we trust and compares hashes; only that can prove a worker dishonest.
 * **What is checked.** Every new worker's first `verification.probation_tasks` (3) accepted
   results; afterwards each result with probability `min(1, base_prob + (1 − rep)·low_rep_boost)`
-  from a seeded RNG. The trusted local worker is never checked (it is the ground truth). A
+  from a seeded RNG. **After one strike everything is checked:** what the worker already delivered to
+  the running job and all it sends later (strikes survive a restart). With `verification.check_all`
+  every result of every worker is checked, only the trusted local worker can confirm one, and a check
+  waits for it instead of being skipped, so the job cannot end with an unconfirmed result. The trusted local worker is never checked (it is the ground truth). A
   check re-executes the whole chunk and judges only the tiles the producer actually stored.
 * **Optimistic execution, verified completion.** Dependents run on unverified results (speed),
   but the job only finishes when no check is outstanding; a result proved wrong is replaced by
@@ -304,7 +307,8 @@ join code would make the phone unable to connect. `network.advertise_host` or `-
   caught lie never reaches `output.png`.
 * **Collusion-resistant (S.8 item 5).** Two untrusted results that agree (replica, late copy,
   untrusted verifier) count as verification only if one of the two workers is trusted or has
-  `rep ≥ 0.9` and ≥ 10 trusted-verified results; otherwise a trusted check is still forced.
+  `rep ≥ 0.9`, ≥ 10 trusted-verified results and no strike; otherwise a trusted check is still forced.
+  A copy of only some tiles of a chunk is judged on those tiles and confirms only those.
   Every worker that returned the judged-wrong hash gets the strike, so colluders sharing one
   wrong answer are all caught (`test_e2e_malicious.py`, `--collude-key`).
 * **Quarantine.** At `strikes_to_quarantine` (2) strikes, from wrong results or from unsolicited
@@ -332,7 +336,7 @@ the checks:
   (`device_forgotten`). It is refused while a coordinator runs. Nothing on the network or in the dashboard can do it.
 * **Only coordinator observations** are stored, no secrets. Whoever can change the file is already the
   operator (residual risk 2).
-* Measured: with two cheaters, more outputs were correct with the history than without it (E9).
+* Measured: with two cheaters, 78 % of the outputs were correct with the history and 69 % without it, for half the checks (E9).
 
 ## Phase 11 controls (in place): the dashboard (S.9)
 
@@ -436,6 +440,7 @@ Every adversary of the threat model, the controls that exist now, and the tests 
 **Result.** Every control of spec S.12 exists and has a test. One gap is a choice of settings, not a
 missing control: with the default `verification.base_prob` of 0.05, A3 is only partly covered
 (residual risk 1). The defaults were not changed here; that is a decision for the team.
+`verification.check_all` closes the gap for jobs that need it.
 
 Changed in this review: a job started from the dashboard kept waiting when the coordinator was
 stopped; it is now cancelled first.
@@ -443,7 +448,8 @@ stopped; it is now cancelled first.
 ## Residual risks
 
 1. An enrolled, compromised device can still waste time (slow responses) and, with low verification
-   probability, a wrong result can occasionally survive (quantified in experiment E5).
+   probability, a wrong result can occasionally survive (quantified in experiment E5);
+   `verification.check_all` leaves nothing unchecked, at the price of all speed-up.
 2. Device secrets are stored readable by the coordinator's OS user; anyone with that account
    controls the system.
 3. Trust bootstrapping depends on keeping join codes confidential during transfer.

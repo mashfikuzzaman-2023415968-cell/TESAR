@@ -47,6 +47,7 @@ SAMPLE_STATE: dict[str, Any] = {
         "output_correct": None,
         "differing_pixels": None,
         "makespan_s": None,
+        "check_all": False,
     },
     "grid": {"rows": 2, "cols": 2, "base_tile": 256, "width": 512, "height": 512},
     "tiles": [["d", 0, 0, 1], ["r", 1, 0, 1], ["p", -1, 0, 0], ["p", -1, 0, 0]],

@@ -72,7 +72,8 @@ extra compute sounds easy until four kinds of mess show up:
    reliability. If even the best device is too risky, extra copies go to other devices until the
    combined reliability reaches a target.
 4. **Verify.** Results from new devices, and a sample of the rest, are recomputed on the trusted
-   local worker. A mismatch is a strike; two strikes put the device in quarantine, and everything
+   local worker. A mismatch is a strike, and from then on everything from that device is
+   checked, including what it already delivered; two strikes put the device in quarantine, and everything
    it produced that was not yet confirmed is recomputed, together with everything built on it.
 5. **Assemble.** The output is compared byte for byte with a reference computed locally, and a
    `report.json` records every measurement.
@@ -131,7 +132,9 @@ does, open the dashboard: its address and the file with the login token are in t
 
 **Failures and trust**
 - Heartbeats (ACTIVE → SUSPECT → DEAD), timeouts per attempt, late results, retries, reconnects
-- Result verification with probation, sampling, tie-breaks, strikes and permanent quarantine
+- Result verification with probation, sampling, tie-breaks, strikes and permanent quarantine; one lie, and
+  everything from that device is checked
+- **Check every result:** a mode for jobs where a wrong answer is worse than a slow one
 - **Trust history:** reputation, strikes and quarantine survive a restart, and the dashboard shows how each
   device earned or lost its trust
 - Recomputation of a quarantined device's unconfirmed work and of everything derived from it
@@ -330,8 +333,17 @@ restart (E9), 9 jobs each:
 | Unreliable cluster | **3.8 s** | 5.8 s | 4.2 s | 4.3 s |
 | Reliable devices | 3.5 s | 4.4 s | **1.7 s** | 2.8 s |
 
-It does not help cheaters: with two among six devices, 66 % of the jobs after a restart were correct with the
-history and 50 % without it, at half the number of checks. For more, check more results.
+**Does TESAR stop cheaters?** More often than not, and memory halves the checks it needs. Two of six devices cheat, 180 jobs after a restart for each
+value:
+
+| Correct jobs | With trust history | Without |
+|---|---|---|
+| A second lie needed before anything is redone | 58 % | 53 % |
+| **One lie, everything is checked** (now) | **78 %** | 69 % |
+
+Against cheaters it has never met, the default rate is weak: 3 of 20 jobs were correct, and 20 of 20 when half of the
+results were checked. **Check every result** left nothing unchecked in 20 of 20 jobs, but took as long as the laptop
+alone (6.6 s against 6.5 s; the default took 4.5 s). Certainty costs the whole speed-up (E10).
 
 **Is our formula better than the paper's?** No, and not worse: on 25 saved jobs, with devices whose
 track record is known, both chose equally reliable plans at equal speed. What this project adds is the running system: decisions during the job,
@@ -339,7 +351,7 @@ recovery and verification. Method and limits:
 [docs/TESAR_ALIGNMENT.md](docs/TESAR_ALIGNMENT.md#the-two-formulas-compared).
 
 What did not work as hoped is reported too: on a reliable cluster `tesar` is
-slower than the simpler policies, and the default sampling rate does not stop two cheaters. All results and their honest
+slower than the simpler policies, and the default sampling rate does not stop two cheaters it has never met. All results and their honest
 reading: [docs/results/README.md](docs/results/README.md); the design of the experiments:
 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md).
 

@@ -107,7 +107,8 @@ writes, so an experiment measures the same program a user runs.
 4. Each `TASK_RESULT` passes the ownership, lateness, integrity, schema and staleness checks
    before it is stored; accepted results refine the worker's speed EWMA and wake the scheduler.
 5. Each accepted result of an untrusted worker may be checked (Phase 10, `verifier.py`):
-   probation for new workers, then a sample; the check runs on the trusted local worker before
+   probation for new workers, then a sample, and everything after a first strike or with
+   `verification.check_all`; the check runs on the trusted local worker before
    any policy work, a wrong result is replaced and its dependents recomputed, and two strikes
    quarantine the worker. When every stage-2 task is done **and no check is outstanding**,
    stage 3 runs in a thread, `output.png` is compared with the
@@ -220,7 +221,7 @@ line (spec Section 10 and 6.5). This is the single place where the mapping is ke
 | `reputation_low` | `REPUTATION rep=… λ=…/s` (warning, once per downward crossing of 0.3) | coord | 7 |
 | `worker_ineligible_battery` | `ENERGY battery below floor; no new tasks pct=… floor=…` (warning, once per job; again after recovery) | coord | 8 |
 | `energy_budget_exhausted` | `ENERGY job energy budget exhausted; no new tasks spent=…J budget=…J` (warning, once per job) | coord | 8 |
-| `verify_started` | `VERIFY started reason=probation\|random\|replica\|tiebreak producer=… tasks=N` (the check's own `TASK_ASSIGN purpose=verify\|tiebreak` precedes it) | coord | 10 |
+| `verify_started` | `VERIFY started reason=probation\|strike\|all\|random\|replica\|tiebreak producer=… tasks=N` (the check's own `TASK_ASSIGN purpose=verify\|tiebreak` precedes it) | coord | 10 |
 | `verify_result` | `VERIFY match` / `VERIFY mismatch` (warning) | coord | 10 |
 | `worker_strike` | `STRIKE <cause> strikes=N` (warning) | coord | 4/10 |
 | `worker_quarantined` | `STATE …→QUARANTINED reason=strikes` (warning) | coord | 10 |

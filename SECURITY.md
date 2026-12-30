@@ -20,8 +20,9 @@ cannot protect, and how to report a problem. The full design is in `docs/SECURIT
 
 1. An enrolled, compromised device can still waste time (slow responses). With a low verification
    probability a wrong result can occasionally survive. This is measured in experiment E5: with the
-   default setting and two dishonest devices among six, only 1 of 10 jobs was correct; checking every
-   result (`verification.base_prob=1.0`) gave 10 of 10.
+   default setting and two dishonest devices among six that nobody knew yet, only 3 of 20 jobs were
+   correct; checking half of the results gave 20 of 20. `verification.check_all=true` leaves nothing
+   unchecked, but is as slow as not sharing the work.
 2. Device secrets are stored readable by the coordinator's OS user; anyone with that account controls
    the system.
 3. Trust depends on keeping join codes confidential while they are transferred.

@@ -27,7 +27,7 @@ from mdc.coordinator.verifier import Verifier
 from mdc.tasks.base import execute
 from tests.test_failure_detection import Harness
 
-A, B, C = "s1_r00_c00", "s1_r00_c01", "s1_r00_c02"
+A, B, C, D = "s1_r00_c00", "s1_r00_c01", "s1_r00_c02", "s1_r01_c00"
 ROW0 = "s2_r00"
 BASE = [
     "liveness.task_timeout_min_s=1",
@@ -653,4 +653,157 @@ async def test_quarantine_closes_the_producers_running_check() -> None:
     clean = VH(1, True)
     clean.v.quarantine(clean.h.registry.get("w0"))  # nothing to repair
     assert clean.v.repaired_tasks == 0
+    await vh.h.dispatcher.drain()
+
+
+async def test_a_copy_of_part_of_a_chunk_is_judged_on_that_part_only() -> None:
+    vh = VH(2, True)
+    copy = vh.send("w1", A)
+    vh.produce("w0", A, B)
+    vh.reply(copy)  # late, honest, and only one of the two tiles
+    vh.dispatch()
+    vh.reply(vh.check_attempt())
+    assert vh.h.registry.get("w1").strikes == 0
+    assert vh.h.registry.get("w0").strikes == 0
+    assert vh.job.tasks[A].verified and vh.job.tasks[B].verified
+    await vh.h.dispatcher.drain()
+
+
+async def test_a_wrong_copy_of_part_of_a_chunk_is_still_struck() -> None:
+    vh = VH(2, True)
+    copy = vh.send("w1", A)
+    vh.produce("w0", A, B)
+    vh.reply(copy, wrong=True)
+    vh.dispatch()
+    vh.reply(vh.check_attempt())
+    assert vh.h.registry.get("w1").strikes == 1
+    assert vh.h.registry.get("w0").strikes == 0
+    await vh.h.dispatcher.drain()
+
+
+async def test_a_trusted_copy_of_part_of_a_chunk_leaves_the_rest_to_be_checked() -> None:
+    vh = VH(1, True)
+    copy = vh.send("local", A)
+    vh.produce("w0", A, B)
+    vh.reply(copy)
+    assert not vh.job.tasks[B].verified
+    assert vh.v.outstanding() == 1
+    await vh.h.dispatcher.drain()
+
+
+# --------------------------------------------- one lie: everything is checked
+
+
+async def test_first_strike_checks_what_nobody_checked_and_what_comes_next() -> None:
+    vh = VH(2, True, "verification.probation_tasks=1", "verification.base_prob=0")
+    vh.boost("w0")
+    vh.v.accepted_seen["w0"] = 1  # past probation: nothing is checked by chance
+    vh.v.vcfg.low_rep_boost = 0
+    vh.produce("w0", A, B, wrong=True)
+    vh.v.accepted_seen["w1"] = 1
+    vh.produce("w1", C)
+    assert vh.v.outstanding() == 0
+    rec = vh.h.registry.get("w0")
+    vh.v.strike(rec, "test")
+    (check,) = vh.v.checks.values()  # one for the chunk, none for the other worker
+    assert (check.producer, check.claims, check.reason) == ("w0", (A, B), "strike")
+    assert vh.job.tasks[A].status is TaskStatus.VERIFYING
+    vh.dispatch()
+    vh.reply(vh.check_attempt())
+    assert rec.state is WorkerState.QUARANTINED  # the older lie was the second strike
+    assert vh.job.tasks[A].produced_by == "local" and vh.job.tasks[A].verified
+    vh.v.strike(vh.h.registry.get("w1"), "test")
+    vh.dispatch()
+    vh.reply(vh.check_attempt())
+    vh.produce("w1", D)
+    assert [c.reason for c in vh.v.checks.values()] == ["strike"]  # new results as well
+    await vh.h.dispatcher.drain()
+
+
+async def test_recheck_leaves_out_confirmed_replaced_and_finished_results() -> None:
+    vh = VH(2, True, "verification.probation_tasks=0", "verification.base_prob=0")
+    vh.v.vcfg.low_rep_boost = 0
+    vh.produce("w0", A)
+    vh.produce("w0", B)
+    vh.job.tasks[A].verified = True
+    vh.job.invalidate(B)
+    vh.produce("w1", B)
+    vh.v.strike(vh.h.registry.get("w0"), "test")
+    assert vh.v.outstanding() == 0
+    vh.job.end_t = 1.0  # the final result is being put together: nothing may change
+    vh.v.strike(vh.h.registry.get("w1"), "test")
+    vh.v.strike(vh.h.registry.get("w1"), "test")
+    assert vh.v.outstanding() == 0
+    assert vh.job.tasks[B].status is TaskStatus.DONE
+    assert vh.h.registry.get("w1").state is WorkerState.QUARANTINED
+    await vh.h.dispatcher.drain()
+
+
+async def test_a_worker_with_a_strike_does_not_vouch() -> None:
+    vh = VH(1, True)
+    vh.boost("w0")
+    vh.v.trusted_verified["w0"] = 10
+    assert vh.v.vouches("w0")
+    vh.h.registry.get("w0").strikes = 1
+    assert not vh.v.vouches("w0")
+    await vh.h.dispatcher.drain()
+
+
+# ---------------------------------------------------------- check every result
+
+
+async def test_check_all_checks_everything_and_only_the_laptop_confirms() -> None:
+    vh = VH(
+        2, True, "verification.check_all=true", "verification.probation_tasks=0",
+        "verification.base_prob=0",
+    )  # fmt: skip
+    vh.boost("w0")
+    vh.boost("w1")
+    vh.v.trusted_verified = {"w0": 10, "w1": 10}
+    assert not vh.v.vouches("w1") and vh.v.vouches("local")
+    vh.produce("w0", A)
+    assert [c.reason for c in vh.v.checks.values()] == ["all"]
+    before = vh.v.report_fields()["unverified_results"]
+    vh.dispatch()
+    vh.reply(vh.check_attempt())
+    assert vh.job.tasks[A].verified
+    assert vh.v.report_fields()["unverified_results"] == before - 1
+    await vh.h.dispatcher.drain()
+
+
+async def test_check_all_waits_for_the_laptop_instead_of_skipping() -> None:
+    vh = VH(1, False, "verification.check_all=true")
+    vh.produce("w0", A)
+    assert vh.dispatch() == 0
+    assert vh.v.outstanding() == 1 and vh.v.skipped == 0
+    await vh.h.dispatcher.drain()
+
+
+async def test_an_outdated_check_does_not_disturb_the_check_of_the_new_result() -> None:
+    vh = VH(1, True, "verification.check_all=true")
+    row = [t.task_id for t in vh.job.tasks.values() if t.stage == 1 and t.row == 0]
+    for tile in row:
+        vh.produce("local", tile)
+    vh.produce("w0", ROW0)
+    vh.dispatch()
+    old = vh.check_attempt()
+    vh.job.invalidate(ROW0)
+    vh.job.refresh()
+    vh.produce("w0", ROW0)  # the same task again, with a check of its own
+    vh.reply(old)
+    vh.dispatch()
+    vh.reply(vh.check_attempt())
+    assert vh.job.tasks[ROW0].verified
+    await vh.h.dispatcher.drain()
+
+
+async def test_replacing_one_tile_keeps_the_check_of_the_others() -> None:
+    vh = VH(2, True)
+    vh.produce("w0", A, B)
+    vh.dispatch()
+    running = vh.check_attempt()
+    vh.job.replace_result(A, vh.job.tasks[A].result, "local")  # settled by another check
+    vh.reply(running)
+    assert vh.job.tasks[B].verified
+    assert vh.v.outstanding() == 0
     await vh.h.dispatcher.drain()
